@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "test": "vitest run"
+    "icons": "node scripts/generate-icons.mjs",
+    "test": "vitest run",
+    "verify:e2e": "node scripts/verify-e2e.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.89.0",

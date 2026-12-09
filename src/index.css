@@ -1,7 +1,55 @@
 @import "tailwindcss";
 
+/* 앱 색상. 어두운 노래방에서 눈부시지 않게 어두운 배경에 밝은 본문을 쓴다(bg-app-surface 등으로 사용) */
+@theme {
+  --color-app-bg: #0F0F12;
+  --color-app-fg: #F5F5F7;
+  --color-app-surface: #1A1A21;
+  --color-app-surface-hover: #22222A;
+  --color-app-surface-active: #2A2A34;
+  --color-app-focus: #8AB4FF;
+}
+
 html,
 body {
   background-color: #0F0F12;
   color: #F5F5F7;
+}
+
+html {
+  /* 스크롤바 등 브라우저 기본 UI도 어두운 테마로 그린다 */
+  color-scheme: dark;
+  /* 가로로 돌렸을 때 iOS가 글자 크기를 임의로 키우지 않게 한다 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  /* 탭할 때 생기는 회색 사각형 대신 카드·버튼의 눌림 색으로 피드백한다 */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@layer components {
+  /*
+   * 뷰어 가사 본문. 원문의 줄바꿈·들여쓰기·빈 줄을 그대로 보인다.
+   * 한글 발음은 어절 중간에서 끊지 않고(keep-all), 공백 없이 긴 문자열(일본어 한 줄, 긴 영문 등)은
+   * 화면 폭 안에서 어디서든 줄바꿈해 가로로 넘치지 않게 한다.
+   */
+  .lyrics-text {
+    white-space: pre-wrap;
+    word-break: keep-all;
+    overflow-wrap: break-word; /* anywhere를 지원하지 않는 브라우저용 */
+    overflow-wrap: anywhere;
+  }
+
+  /*
+   * 가사 끝 여백. 마지막 줄을 화면 아래 가장자리(홈 인디케이터 포함)에서 충분히 끌어올려 읽을 수 있게 한다.
+   * 스크롤 컨테이너 자신의 padding-bottom은 브라우저마다 스크롤 범위에 빠질 수 있어 안쪽 요소에 준다.
+   */
+  .lyrics-scroll-end {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 35vh);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 35svh);
+  }
 }
