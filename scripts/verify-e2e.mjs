@@ -1316,7 +1316,8 @@ async function previewPhase(browser, chromium, precacheUrls) {
       await context.close()
     })
 
-    // E7 준비: 유지되는 브라우저 프로필에서 온라인 첫 방문(서비스 워커 설치) 후 닫는다
+    // E7 준비: 유지되는 브라우저 프로필에서 온라인 첫 방문(서비스 워커 설치) 후 닫는다.
+    // clientsClaim을 쓰지 않으므로 첫 방문 페이지는 제어되지 않는다. 9번과 같이 그때만 온라인에서 한 번 새로고침해 제어를 확인한다
     let profileReady = false
     await guard('E7', async () => {
       const context = await chromium.launchPersistentContext(profileDir, MOBILE)
@@ -1324,9 +1325,20 @@ async function previewPhase(browser, chromium, precacheUrls) {
         const page = context.pages()[0] ?? (await context.newPage())
         await page.goto(`${server.origin}/`)
         await waitForListScreen(page)
-        const sw = await waitForServiceWorker(page)
+        let sw = await waitForServiceWorker(page)
+        const controlledOnFirstVisit = sw.controlled
+        if (!sw.controlled) {
+          await page.reload()
+          await waitForListScreen(page)
+          sw = await waitForServiceWorker(page)
+        }
         profileReady = sw.controlled
-        expectThat('E7', sw.controlled, `준비: 유지 프로필에서 온라인 첫 방문 → 서비스 워커 ${sw.state}, 제어=${sw.controlled}`)
+        expectThat(
+          'E7',
+          sw.controlled,
+          `준비: 유지 프로필에서 온라인 첫 방문 → 서비스 워커 ${sw.state}, 제어=${sw.controlled}` +
+            `${controlledOnFirstVisit ? ' (첫 방문에서 바로)' : ' (첫 방문은 제어 없음 → 온라인 새로고침 1회 후)'}`,
+        )
       } finally {
         await context.close()
       }
@@ -1401,7 +1413,7 @@ async function offlineFlow(browser, server, precacheUrls) {
       await waitForListScreen(page)
       sw = await waitForServiceWorker(page)
     }
-    expectThat('9', sw.controlled, `현재 페이지 제어(controller): ${sw.controlled ? '있음' : '없음'}${reloadedOnline ? ' — 온라인 새로고침 1회 후' : ' — 첫 방문에서 바로(clientsClaim)'}`)
+    expectThat('9', sw.controlled, `현재 페이지 제어(controller): ${sw.controlled ? '있음' : '없음'}${reloadedOnline ? ' — 온라인 새로고침 1회 후' : ' — 첫 방문에서 바로'}`)
 
     const cached = await page.evaluate(async () => {
       const out = {}

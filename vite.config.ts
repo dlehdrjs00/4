@@ -12,8 +12,14 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // 새 버전이 배포되면 사용자 확인 없이 서비스 워커를 교체한다
-      registerType: 'autoUpdate',
+      // 업데이트 정책
+      // - 새 버전은 설치 후 대기(waiting)하고, 이 앱의 탭과 설치형 앱 창이 모두 닫히면 다음 실행 때 활성화된다.
+      //   예외: 첫 방문(미제어) 페이지만 열려 있으면 새 버전은 대기 없이 바로 활성화되지만, 열린 페이지를 넘겨받지 않으므로
+      //   새로고침·스크롤 변화는 없고 다음 실행부터 새 버전이 보인다.
+      // - 가사를 읽는 중에는 새로고침도 스크롤 초기화도 없다.
+      // - 업데이트 팝업도 skipWaiting 메시지(SKIP_WAITING)도 보내지 않는다(src/main.tsx는 updateSW를 받지도 부르지도 않는다).
+      // 'prompt'는 등록 코드의 자동 새로고침(autoUpdate)을 끄는 값이다. onNeedRefresh를 넘기지 않으므로 사용자에게 묻는 화면도 없다.
+      registerType: 'prompt',
       // 등록은 src/main.tsx에서 virtual:pwa-register로 직접 한다(index.html 자동 삽입과의 중복 등록 방지)
       injectRegister: false,
       // public/icons의 PNG는 아래 globPatterns가 dist에서 함께 수집하므로 같은 항목을 한 번 더 넣지 않는다
@@ -47,9 +53,14 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,png,svg,ico}'],
         // 해시 라우팅이라 탐색 요청은 '/'뿐이지만, 다른 경로로 열려도 오프라인에서 앱 셸을 돌려준다
         navigateFallback: '/index.html',
-        // injectRegister: false이면 플러그인이 아래 두 값을 자동으로 켜지 않으므로 직접 지정한다
-        clientsClaim: true,
-        skipWaiting: true,
+        // 위 업데이트 정책의 서비스 워커 쪽 설정. skipWaiting이 없어 새 버전은 제어 중인 페이지가 있으면 설치 후 대기하고,
+        // clientsClaim이 없어 이미 열린 페이지를 넘겨받지 않는다. 열린 페이지의 controller가 바뀌지 않으므로 등록 코드도
+        // 새로고침하지 않는다.
+        // clientsClaim이 없어 첫 방문 페이지는 제어되지 않는다. 그래도 이미 활성화된 서비스 워커가 이후 탐색
+        // (새로고침·재실행)을 처리하므로 오프라인 재실행이 된다.
+        // skipWaiting: false이면 workbox가 SKIP_WAITING 메시지 핸들러를 sw.js에 넣지만, 앱은 그 메시지를 보내지 않는다.
+        skipWaiting: false,
+        clientsClaim: false,
         cleanupOutdatedCaches: true,
       },
     }),

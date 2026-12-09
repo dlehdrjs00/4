@@ -7,6 +7,8 @@
  * - window.localStorage getter부터 getItem·JSON.parse·setItem까지 모든 예외를 이 모듈 안에서 처리한다.
  * - 저장된 곡 데이터를 읽을 수 없거나 손상됐으면 원본을 건드리지 않는다. 읽기 함수는 빈 결과를 돌려
  *   화면이 열리게 하고, 쓰기 함수는 덮어쓰지 않고 실패를 반환한다.
+ *   깨진 JSON·잘못된 구조뿐 아니라 제목이나 가사가 빈 곡이 하나라도 있어도 손상이다. 빈 값 판정은
+ *   저장 입력과 읽기가 같은 기준(isBlank)을 써서, 저장을 거부할 값은 읽을 때도 정상으로 받지 않는다.
  * - 쓰기(setItem)가 실패하면(용량 부족 등) 실패한 setItem은 아무것도 바꾸지 않으므로 이전 저장값이 남는다.
  * - 돌려주는 객체는 매번 새로 만든 복사본이라 호출자가 바꿔도 저장값에 영향이 없다.
  */
@@ -38,7 +40,7 @@ export const DEFAULT_SETTINGS: Readonly<AppSettings> = Object.freeze({
 /**
  * 곡 데이터 읽기 상태. 화면이 안내 문구를 고를 때 쓴다.
  * - ok: 정상(첫 실행이라 아직 키가 없는 경우 포함)
- * - corrupted: 저장값이 깨진 JSON이거나 구조가 잘못됨. 원본을 보존하고 쓰기를 거부하는 중
+ * - corrupted: 저장값이 깨진 JSON이거나 구조가 잘못됨(제목·가사가 빈 곡 포함). 원본을 보존하고 쓰기를 거부하는 중
  * - unavailable: localStorage에 접근하거나 읽을 수 없음
  */
 export type SongLoadStatus = 'ok' | 'corrupted' | 'unavailable'
@@ -48,6 +50,7 @@ export type SongLoadStatus = 'ok' | 'corrupted' | 'unavailable'
  * 읽을 때 알려진 필드만 골라 정규화하므로(공백뿐인 가수는 "", 빈 번호는 속성 제거), 알 수 없는 곡 필드나
  * 최상위 키는 다음 쓰기 때 목록 전체를 다시 쓰면서 사라진다. 저장 형식을 바꿀 때는 키 버전(v1)을 올리고
  * 이전 키의 값을 옮겨 온다.
+ * 제목·가사는 필수값이라 정규화하지 않는다. 원문 그대로 읽되, 비어 있으면(isBlank) 목록 전체를 손상으로 본다.
  */
 interface SongStore {
   initialized: true
@@ -128,6 +131,7 @@ const VISIBLE_CHAR = /[^\s\p{Default_Ignorable_Code_Point}]/u
 /**
  * 비어 있는지. 공백과 보이지 않는 문자만 있으면 빈 값으로 본다(화면에 아무것도 보이지 않으므로).
  * 판정에만 쓰고 저장값은 원문 그대로 둔다.
+ * 제목·가사 필수값 판정은 저장 입력 검증(validateSongInput)과 저장값 읽기(parseStoredSong)가 모두 이 함수를 쓴다.
  */
 function isBlank(value: string): boolean {
   return !VISIBLE_CHAR.test(value)
@@ -142,6 +146,7 @@ function hasText(value: string | undefined): value is string {
  * 필드 순서를 고정한 새 Song 객체를 만든다.
  * 가수가 비었으면(공백·보이지 않는 문자뿐 포함) "", 번호가 비었으면 속성 자체를 뺀다.
  * 값이 있는 텍스트는 원문 그대로 둔다(가사의 들여쓰기·빈 줄, 번호 "00123" 등).
+ * 제목·가사는 그대로 넣는다. 빈 값 검사는 호출하는 쪽(validateSongInput·parseStoredSong)이 먼저 한다.
  */
 function buildSong(fields: Song): Song {
   const { id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt } =
@@ -159,7 +164,11 @@ function buildSong(fields: Song): Song {
   }
 }
 
-/** 저장된 곡 하나를 검증해 복사한다. 필드 타입이 하나라도 맞지 않으면 null */
+/**
+ * 저장된 곡 하나를 검증해 복사한다. 필드 타입이 하나라도 맞지 않거나 제목·가사가 비었으면 null(손상).
+ * 제목·가사의 빈 값 판정은 저장 입력(validateSongInput)과 같은 isBlank로 해서, 저장할 수 없는 곡을
+ * 읽기에서도 정상으로 받지 않는다. 판정에만 쓰고 제목·가사는 원문 그대로 둔다(트림하지 않음).
+ */
 function parseStoredSong(value: unknown): Song | null {
   if (!isRecord(value)) return null
   const { id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt } =
@@ -168,6 +177,8 @@ function parseStoredSong(value: unknown): Song | null {
   if (typeof title !== 'string' || typeof artist !== 'string' || typeof lyrics !== 'string') {
     return null
   }
+  // 필수값: 공백·보이지 않는 문자뿐인 제목·가사는 저장 입력에서 거부하므로 저장값에 있으면 손상이다
+  if (isBlank(title) || isBlank(lyrics)) return null
   if (typeof isFavorite !== 'boolean') return null
   if (!isFiniteNumber(createdAt) || !isFiniteNumber(updatedAt)) return null
   if (tjNumber !== undefined && typeof tjNumber !== 'string') return null
@@ -175,7 +186,7 @@ function parseStoredSong(value: unknown): Song | null {
   return buildSong({ id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt })
 }
 
-/** 곡 키 원문을 검증한다. 깨진 JSON이나 잘못된 구조면 null(손상) */
+/** 곡 키 원문을 검증한다. 깨진 JSON, 잘못된 구조, 제목·가사가 빈 곡이 있으면 null(손상) */
 function parseSongStore(raw: string): Song[] | null {
   let parsed: unknown
   try {
@@ -191,7 +202,7 @@ function parseSongStore(raw: string): Song[] | null {
   const ids = new Set<string>()
   for (const item of list) {
     const song = parseStoredSong(item)
-    // 곡 하나라도 잘못됐거나 ID가 겹치면 전체를 손상으로 본다.
+    // 곡 하나라도 잘못됐거나(제목·가사가 빈 곡 포함) ID가 겹치면 전체를 손상으로 본다.
     // 일부만 살려 다시 저장하면 사용자가 복구할 수 있었던 원본이 사라지기 때문이다.
     if (song === null || ids.has(song.id)) return null
     ids.add(song.id)
@@ -200,7 +211,10 @@ function parseSongStore(raw: string): Song[] | null {
   return songs
 }
 
-/** 저장 입력 검증. 제목·가사는 isBlank 기준으로 비면 거부하고, 선택 필드는 타입만 확인한다 */
+/**
+ * 저장 입력 검증. 제목·가사는 isBlank 기준으로 비면 거부하고, 선택 필드는 타입만 확인한다.
+ * 저장값 읽기(parseStoredSong)도 같은 기준이라 여기서 받아들인 제목·가사는 다시 읽을 때 손상으로 보지 않는다.
+ */
 function validateSongInput(input: unknown): StorageFailure | null {
   if (!isRecord(input)) return failure('invalid-input', '저장할 곡 정보가 올바르지 않아요.')
   const { id, title, lyrics, artist, tjNumber, kyNumber, isFavorite } = input
@@ -323,7 +337,8 @@ function nextUpdatedAt(prev: Song, now: number): number {
 /**
  * 저장된 곡 목록(저장 순서). 빈 목록도 정상값이다.
  * 첫 실행(키 없음)이면 고정 ID 샘플 두 곡을 기록하고 돌려준다.
- * 손상·접근 불가 상태면 예외 없이 빈 배열을 돌려준다(원본은 그대로 둔다).
+ * 손상(깨진 JSON·잘못된 구조·제목이나 가사가 빈 곡)·접근 불가 상태면 예외 없이 빈 배열을 돌려준다.
+ * 이때 원본은 그대로 두고 샘플도 넣지 않는다.
  */
 export function getSongs(): Song[] {
   const state = readSongState()
@@ -344,12 +359,12 @@ export function getSongs(): Song[] {
   }
 }
 
-/** 해당 ID의 곡. 없는 ID거나 읽을 수 없으면 undefined */
+/** 해당 ID의 곡. 없는 ID거나 목록이 손상·접근 불가면 undefined(손상 목록 안의 정상 곡도 돌려주지 않는다) */
 export function getSongById(id: string): Song | undefined {
   return getSongs().find((song) => song.id === id)
 }
 
-/** 곡 데이터 읽기 상태. 이 함수는 아무것도 쓰지 않는다 */
+/** 곡 데이터 읽기 상태. getSongs와 같은 기준으로 판정한다(제목·가사가 빈 곡이 있으면 corrupted). 아무것도 쓰지 않는다 */
 export function getSongLoadStatus(): SongLoadStatus {
   const { status } = readSongState()
   return status === 'uninitialized' ? 'ok' : status
@@ -364,6 +379,8 @@ export function getSongLoadStatus(): SongLoadStatus {
  *   (같은 밀리초나 시계가 뒤로 간 경우에도 이전 값보다 커진다. nextUpdatedAt 참고).
  *   가수·번호에 ""를 명시하면 지운다(가수는 "", 번호는 속성 제거).
  * - 제목·가사가 공백뿐이면(보이지 않는 문자뿐인 경우 포함) invalid-input. 유효한 값은 원문 그대로 저장한다(트림하지 않음).
+ *   읽기도 같은 기준이라 저장한 곡이 다시 읽을 때 손상으로 판정되지 않는다.
+ * - 저장된 목록이 손상(제목·가사가 빈 곡 포함)·접근 불가면 덮어쓰지 않고 corrupted·unavailable.
  */
 export function saveSong(input: SongInput): StorageResult<Song> {
   const invalid = validateSongInput(input)

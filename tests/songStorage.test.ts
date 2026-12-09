@@ -333,6 +333,39 @@ describe('읽기 예외·깨진 JSON·잘못된 곡 데이터 구조: 원본 보
   }
   const storeWith = (songs: unknown[]) => JSON.stringify({ initialized: true, songs })
 
+  /**
+   * 제목·가사 필수값을 어긴 저장값. 저장 입력(saveSong)과 같은 isBlank 기준으로 비어 있는 곡이 들어 있다.
+   * 아래 CORRUPTED_CASES 표와 개별 테스트가 같은 원문을 쓴다.
+   */
+  const BLANK_FIELD_RAWS = {
+    /** 제목만 빈 문자열(가사는 정상) */
+    titleEmpty: storeWith([{ ...VALID, title: '' }]),
+    /** 가사만 공백뿐(제목은 정상) */
+    lyricsSpaces: storeWith([{ ...VALID, lyrics: '   ' }]),
+    /** 검수자 재현값 그대로: 제목 "", 가사 "   " */
+    reviewerRepro: storeWith([{ ...VALID, title: '', lyrics: '   ' }]),
+    /**
+     * 한글 채움 문자(U+3164)뿐인 제목. 들여쓰기·줄바꿈이 있고 U+3164를 JSON 이스케이프로 적은 원문이라
+     * 저장소가 다시 직렬화해 쓰면 바이트가 달라진다(원문을 한 글자도 바꾸지 않았는지까지 드러난다).
+     */
+    titleHangulFiller: [
+      '{',
+      '  "initialized": true,',
+      '  "songs": [',
+      '    {"id":"a","title":"\\u3164","artist":"","lyrics":"가사","isFavorite":false,"createdAt":1,"updatedAt":1}',
+      '  ]',
+      '}',
+    ].join('\n'),
+    /** 보이지 않는 문자만 섞인 제목(제로폭 공백 U+200B·단어 결합자 U+2060·BOM U+FEFF·한글 채움 문자 U+3164) */
+    titleInvisibleMix: storeWith([{ ...VALID, title: '\u200B\u2060\uFEFF\u3164' }]),
+    /** 공백·탭·CRLF·빈 줄·전각 공백(U+3000)과 보이지 않는 문자(U+3164·U+200B·U+FEFF)뿐인 가사 */
+    lyricsBlankLooking: storeWith([
+      { ...VALID, lyrics: ' \r\n\n\t\u3000\n\u3164\u3164\n\u200B \n\uFEFF' },
+    ]),
+    /** 정상 곡 뒤에 제목이 빈 곡이 하나 섞인 목록 */
+    blankTitleAfterValid: storeWith([VALID, { ...VALID, id: 'b', title: '' }]),
+  }
+
   const CORRUPTED_CASES: [string, string][] = [
     ['깨진 JSON', '{"initialized":true,"songs":['],
     ['JSON이 아닌 문자열', 'not json'],
@@ -364,6 +397,14 @@ describe('읽기 예외·깨진 JSON·잘못된 곡 데이터 구조: 원본 보
     ['kyNumber가 null', storeWith([{ ...VALID, kyNumber: null }])],
     ['정상 곡 뒤에 잘못된 곡 하나', storeWith([VALID, { ...VALID, id: 'b', isFavorite: 1 }])],
     ['ID 중복', storeWith([VALID, { ...VALID, title: '다른 곡' }])],
+    // 제목·가사 필수값 위반(저장 입력과 같은 isBlank 기준으로 비어 있음)
+    ['제목만 빈 문자열', BLANK_FIELD_RAWS.titleEmpty],
+    ['가사만 공백뿐', BLANK_FIELD_RAWS.lyricsSpaces],
+    ['제목 ""·가사 "   "(검수자 재현값)', BLANK_FIELD_RAWS.reviewerRepro],
+    ['한글 채움 문자(U+3164)뿐인 제목(JSON 이스케이프 원문)', BLANK_FIELD_RAWS.titleHangulFiller],
+    ['보이지 않는 문자만 섞인 제목(U+200B·U+2060·U+FEFF·U+3164)', BLANK_FIELD_RAWS.titleInvisibleMix],
+    ['공백·빈 줄·보이지 않는 문자뿐인 가사', BLANK_FIELD_RAWS.lyricsBlankLooking],
+    ['정상 곡 뒤에 제목이 빈 곡 하나', BLANK_FIELD_RAWS.blankTitleAfterValid],
   ]
 
   it.each(CORRUPTED_CASES)(
@@ -478,6 +519,162 @@ describe('읽기 예외·깨진 JSON·잘못된 곡 데이터 구조: 원본 보
     expectFailure(toggleFavorite(PAPER_ID), 'unavailable')
     expect(getSettings()).toStrictEqual(DEFAULTS)
     expectFailure(saveSettings({ showOriginal: false }), 'unavailable')
+  })
+
+  describe('제목·가사 필수값: 저장 입력과 같은 isBlank 기준으로 비어 있는 곡이 있으면 목록 전체가 손상', () => {
+    /**
+     * 손상 판정과 원본 보존을 함께 확인한다.
+     * - 읽기: 빈 목록, ids의 곡은 undefined, corrupted, 샘플 미주입
+     * - 쓰기: 신규 저장과 ids 각각의 수정·삭제·즐겨찾기 변경이 모두 { ok: false, error: 'corrupted' }
+     * - 그동안 setItem 0회, 곡 키 원문은 처음 넣은 문자열과 같다(toBe는 Object.is 비교라 한 글자만 달라도 실패)
+     */
+    function expectCorruptedAndPreserved(raw: string, ids: readonly string[]): void {
+      localStorage.setItem(SONGS_KEY, raw)
+      const setItem = spyOnSetItem()
+
+      expect(getSongs()).toEqual([])
+      for (const id of ids) expect(getSongById(id)).toBeUndefined()
+      expect(getSongLoadStatus()).toBe('corrupted')
+      expect(getSongById(PAPER_ID)).toBeUndefined()
+      expect(getSongById(UMBRELLA_ID)).toBeUndefined()
+
+      expectFailure(saveSong({ title: '새 곡', lyrics: '새 가사' }), 'corrupted')
+      for (const id of ids) {
+        expectFailure(saveSong({ id, title: '수정한 제목', lyrics: '수정한 가사' }), 'corrupted')
+        expectFailure(deleteSong(id), 'corrupted')
+        expectFailure(toggleFavorite(id), 'corrupted')
+      }
+
+      expect(setItem).not.toHaveBeenCalled()
+      expect(readSongsRaw()).toBe(raw)
+    }
+
+    it('제목만 빈 문자열("")인 곡: 빈 목록·corrupted로 읽고, 쓰기를 모두 거부하며 원문을 그대로 둔다', () => {
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.titleEmpty, ['a'])
+    })
+
+    it('가사만 공백뿐("   ")인 곡: 빈 목록·corrupted로 읽고, 쓰기를 모두 거부하며 원문을 그대로 둔다', () => {
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.lyricsSpaces, ['a'])
+    })
+
+    it('검수자 재현값(title: "", lyrics: "   "): 목록을 읽은 뒤 toggleFavorite가 corrupted로 실패하고 저장 원문이 바뀌지 않는다', () => {
+      const raw = BLANK_FIELD_RAWS.reviewerRepro
+      expect(JSON.parse(raw).songs[0]).toMatchObject({ title: '', lyrics: '   ' })
+      localStorage.setItem(SONGS_KEY, raw)
+      const setItem = spyOnSetItem()
+
+      // 수정 전에는 이 곡을 정상으로 읽었고, 즐겨찾기 변경이 성공해 isFavorite·updatedAt이 바뀐 목록을 다시 썼다
+      const listed = getSongs()
+      const toggled = toggleFavorite('a')
+      expect(toggled).toMatchObject({ ok: false, error: 'corrupted' })
+      expect(setItem).not.toHaveBeenCalled()
+      expect(readSongsRaw()).toBe(raw)
+
+      expect(listed).toEqual([])
+      expect(getSongById('a')).toBeUndefined()
+      expect(getSongById(PAPER_ID)).toBeUndefined()
+      expect(getSongLoadStatus()).toBe('corrupted')
+
+      // 다시 토글하거나 다른 쓰기를 시도해도 모두 거부하고 끝까지 아무것도 쓰지 않는다
+      expectFailure(toggleFavorite('a'), 'corrupted')
+      expectFailure(saveSong({ title: '새 곡', lyrics: '새 가사' }), 'corrupted')
+      expectFailure(saveSong({ id: 'a', title: '수정한 제목', lyrics: '수정한 가사' }), 'corrupted')
+      expectFailure(deleteSong('a'), 'corrupted')
+      expect(setItem).not.toHaveBeenCalled()
+      expect(readSongsRaw()).toBe(raw)
+    })
+
+    it('한글 채움 문자(U+3164)뿐인 제목: 손상으로 보고, JSON 이스케이프로 적힌 원문을 한 글자도 바꾸지 않는다', () => {
+      expect(JSON.parse(BLANK_FIELD_RAWS.titleHangulFiller).songs[0].title).toBe('\u3164')
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.titleHangulFiller, ['a'])
+    })
+
+    it('보이지 않는 문자만 섞인 제목(U+200B·U+2060·U+FEFF·U+3164): 손상으로 보고 원문을 그대로 둔다', () => {
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.titleInvisibleMix, ['a'])
+    })
+
+    it('공백·빈 줄·보이지 않는 문자뿐인 가사: 손상으로 보고 원문을 그대로 둔다', () => {
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.lyricsBlankLooking, ['a'])
+    })
+
+    it('정상 곡 뒤에 제목이 빈 곡이 하나 섞이면 정상 곡까지 포함해 목록 전체를 손상으로 본다', () => {
+      expectCorruptedAndPreserved(BLANK_FIELD_RAWS.blankTitleAfterValid, ['a', 'b'])
+    })
+
+    it('양성 대조: 앞뒤 공백이 있는 제목과 들여쓰기·빈 줄이 있는 가사는 정상으로 읽고, 다른 곡을 토글해도 원문 그대로 남는다', () => {
+      // 가사에는 들여쓰기·탭·연속 빈 줄·보이지 않는 문자(U+3164)뿐인 줄·전각 공백·끝 개행을 담는다.
+      // 빈 값 판정은 값 전체로 하므로 일부 줄이 비어 보여도 보이는 글자가 있으면 정상이다
+      const spaced = {
+        ...VALID,
+        id: 'a',
+        title: '  제목  ',
+        lyrics: '  들여쓴 첫 줄\n\t탭으로 시작\n\n\n\u3164\n\u3000전각 공백 줄\n끝 줄\n',
+      }
+      const other = { ...VALID, id: 'b', title: '다른 곡' }
+      const raw = storeWith([spaced, other])
+      localStorage.setItem(SONGS_KEY, raw)
+
+      expect(getSongLoadStatus()).toBe('ok')
+      expect(getSongs()).toStrictEqual([spaced, other])
+      expect(getSongById('a')).toStrictEqual(spaced)
+      // 읽기만으로는 아무것도 쓰지 않는다
+      expect(readSongsRaw()).toBe(raw)
+
+      expect(expectOk(toggleFavorite('b')).isFavorite).toBe(true)
+      const stored = readStoredStore().songs.find((song) => song.id === 'a')
+      expect(stored?.title).toBe('  제목  ')
+      expect(stored?.lyrics).toBe(spaced.lyrics)
+      expect(stored).toStrictEqual(spaced)
+      expect(getSongById('a')).toStrictEqual(spaced)
+      expect(getSongLoadStatus()).toBe('ok')
+    })
+
+    /**
+     * 양성 대조(글자 종류): 한글이 없어도, 보이지 않는 문자(ZWJ)가 섞여 있어도 보이는 글자가 있으면 정상이다.
+     * 필수값 검사가 "한글이 있어야 가사"나 "이모지만 있는 제목은 빈 값"처럼 지나치게 좁아지면 이 표가 잡는다.
+     */
+    it.each<[string, Partial<Song>]>([
+      ['이모지·ZWJ만 있는 제목(👨 U+200D 👩 U+200D 👧)', { title: '👨\u200D👩\u200D👧' }],
+      ['한글 없이 일본어만 있는 가사', { lyrics: '紙の月をポケットに\n小さな夜を持ち帰る' }],
+    ])('양성 대조(%s): 정상으로 읽고, 다른 곡을 토글해도 원문 그대로 남는다', (_label, fields) => {
+      const song = { ...VALID, id: 'a', ...fields }
+      const other = { ...VALID, id: 'b', title: '다른 곡' }
+      const raw = storeWith([song, other])
+      localStorage.setItem(SONGS_KEY, raw)
+
+      expect(getSongLoadStatus()).toBe('ok')
+      expect(getSongs()).toStrictEqual([song, other])
+      expect(getSongById('a')).toStrictEqual(song)
+      // 읽기만으로는 아무것도 쓰지 않는다
+      expect(readSongsRaw()).toBe(raw)
+
+      expect(expectOk(toggleFavorite('b')).isFavorite).toBe(true)
+      expect(readStoredStore().songs.find((s) => s.id === 'a')).toStrictEqual(song)
+      expect(getSongById('a')).toStrictEqual(song)
+      expect(getSongLoadStatus()).toBe('ok')
+    })
+
+    it('새로고침(vi.resetModules) 뒤에도 원문이 그대로이고, 다시 불러온 모듈도 corrupted로 보고 쓰기를 거부한다', async () => {
+      const raw = BLANK_FIELD_RAWS.reviewerRepro
+      localStorage.setItem(SONGS_KEY, raw)
+      const setItem = spyOnSetItem()
+      // 새로고침 전: 목록을 읽고 즐겨찾기 변경·저장을 시도한다
+      getSongs()
+      toggleFavorite('a')
+      saveSong({ title: '새 곡', lyrics: '가사' })
+
+      vi.resetModules()
+      const reloaded = await import('../src/storage/songStorage.ts')
+      expect(readSongsRaw()).toBe(raw)
+      expect(reloaded.getSongs()).toEqual([])
+      expect(reloaded.getSongById('a')).toBeUndefined()
+      expect(reloaded.getSongLoadStatus()).toBe('corrupted')
+      expectFailure(reloaded.toggleFavorite('a'), 'corrupted')
+      expectFailure(reloaded.saveSong({ id: 'a', title: '수정한 제목', lyrics: '수정한 가사' }), 'corrupted')
+      expectFailure(reloaded.deleteSong('a'), 'corrupted')
+      expect(setItem).not.toHaveBeenCalled()
+      expect(readSongsRaw()).toBe(raw)
+    })
   })
 })
 

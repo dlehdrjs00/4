@@ -10,7 +10,8 @@
     "typecheck": "tsc -b",
     "icons": "node scripts/generate-icons.mjs",
     "test": "vitest run",
-    "verify:e2e": "node scripts/verify-e2e.mjs"
+    "verify:e2e": "node scripts/verify-e2e.mjs",
+    "verify:update": "node scripts/verify-sw-update.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.89.0",
