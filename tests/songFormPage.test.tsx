@@ -457,6 +457,29 @@ describe('필수값 검사(QA 03)', () => {
     expect(button('저장').disabled).toBe(false)
   })
 
+  // 큰 가사 칸(최소 288px)은 위쪽이 보이면 포커스만으로는 스크롤되지 않아, 칸 아래 오류 문구가 작은 화면에서 화면 밖에
+  // 남았다(320x568 등). 실제 스크롤 결과(문구·칸 위쪽이 화면 안·고정 헤더 아래)는 Chromium에서 확인한다
+  it.each([
+    { name: '가사만 비움(제목만 입력)', title: '제목만 있음', focused: '가사', message: '가사를 입력해 주세요.' },
+    { name: '둘 다 비움', title: '', focused: '곡 제목', message: '곡 제목을 입력해 주세요.' },
+  ])('$name: 첫 오류 필드에 포커스하고 그 필드의 오류 문구가 보이게 문구로 스크롤한다', async (c) => {
+    seed([SONG_B])
+    await openNewDirect()
+    await type('곡 제목', c.title)
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+
+    await save()
+
+    const control = field(c.focused)
+    expect(document.activeElement).toBe(control)
+    const message = document.getElementById(control.getAttribute('aria-describedby') ?? '')
+    expect(message?.tagName).toBe('P')
+    expect(message?.textContent).toBe(c.message)
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(scroll.mock.contexts[0]).toBe(message)
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+  })
+
   it('오류가 난 필드는 값을 채우면 오류가 사라지고, 일본어·이모지 입력은 저장된다', async () => {
     seed([SONG_B])
     await openNewDirect()
@@ -585,6 +608,49 @@ describe('저장', () => {
     await settle()
     expect(window.location.hash).toBe('#/song/song-a')
     expect(window.history.state).toEqual({ idx: 0, fromList: true })
+  })
+
+  // 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더 들어와(연타·자동 반복) 제목 입력에서 암묵적 제출이 되는 경우 등.
+  // 쓰면 내용은 같은데 수정 시각만 바뀌어 목록 순서가 달라진다
+  it('수정: 바꾼 것이 없으면(바꿨다가 원래대로 되돌림 포함) 저장해도 쓰지 않고 원래 뷰어로 돌아간다, 다시 제출해도 무시', async () => {
+    const before = seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    await type('곡 제목', '잠깐 바꿈')
+    await type('곡 제목', '  유리별 ')
+    // CRLF 원문 가사를 화면에 보이는 그대로(LF) 다시 입력: 화면상 같으므로 바뀐 것이 아니다
+    await type('가사', 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  ')
+    const write = setItemSpy()
+
+    await save()
+    // 이동(history.back())이 도착하기 전에 다시 들어온 제출
+    await act(async () => {
+      scope().querySelector('form')?.requestSubmit()
+    })
+
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(before)
+    expect(alerts()).toHaveLength(0)
+    expect(openDialog()).toBeNull()
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false)
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(window.history.state).toEqual({ idx: 0, fromList: true })
+  })
+
+  it('주소로 바로 연 수정 폼도 바꾼 것 없이 저장하면 쓰지 않고 현재 항목을 그 곡의 뷰어로 바꾼다', async () => {
+    const before = seed([SONG_A])
+    await openEditDirect('song-a')
+    const lengthBefore = window.history.length
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(before)
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(window.history.length).toBe(lengthBefore)
   })
 
   it('주소로 바로 연 수정 폼의 저장은 현재 항목을 그 곡의 뷰어로 바꾼다', async () => {

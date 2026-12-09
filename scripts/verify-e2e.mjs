@@ -16,8 +16,9 @@
  *   뷰어 헤더 네 버튼, 곡 추가·수정 폼의 입력 다섯 개와 저장·취소)가 있고 Phase 3·4 전용 UI가 없는지 본다.
  * - E5: 고정된 Tab 횟수 대신 실제 포커스 순서(목록: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어: 가사에서 Shift+Tab)를 단언한다.
  * - 11: 헤더의 첫 버튼('header button') 대신 이름이 '목록으로 돌아가기'인 헤더 버튼을 집는다.
- * - 7은 0곡 화면의 '첫 번째 곡 등록하기'를, 8·E6·E2는 손상·접근 불가·없는 곡 화면의 구조(손상 안내 우선, 등록 유도 없음,
- *   없는 곡 뷰어에는 목록 복귀 버튼만)를 함께 확인한다. 나머지 보장은 Phase 1과 같다.
+ * - 7은 0곡 화면의 '첫 번째 곡 등록하기'를, 8·E6·E2는 손상·접근 불가·없는 곡 화면의 구조(8은 손상 안내 우선, E6은 접근 불가
+ *   안내 우선 — 안내 본문이 원인에 맞는 문구이고 다른 원인의 문구가 아닌지까지, 등록 유도 없음, 없는 곡 뷰어에는 목록 복귀
+ *   버튼만)를 함께 확인한다. 나머지 보장은 Phase 1과 같다.
  * Phase 2 기능의 실제 UI 흐름(등록 → 뷰어 → 수정 → 즐겨찾기 → 삭제, 검색, 이탈 확인, 쓰기 실패 재시도 등)은
  * 이 스크립트가 아니라 Phase 2 E2E가 맡는다.
  *
@@ -85,8 +86,14 @@ const ADD_SONG_NAME = '곡 추가'
 /** 정상 0곡 화면의 등록 버튼 */
 const FIRST_SONG_CTA = '첫 번째 곡 등록하기'
 const NO_RESULTS_TEXT = '일치하는 곡이 없습니다'
-/** 목록 카드 별 버튼 이름: '<곡 제목> 즐겨찾기' */
-const starName = (title) => `${title.trim()} 즐겨찾기`
+/** 공백·보이지 않는 문자뿐인지(src/lib/text.ts의 isBlank와 같은 기준) */
+const isBlankText = (value) => !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(value)
+/**
+ * 목록 카드 별 버튼 이름(src/components/SongCard.tsx): '<곡 제목>, <가수> 즐겨찾기', 가수가 없으면 '<곡 제목> 즐겨찾기'.
+ * 제목이 같은 곡도 구분되게 가수를 넣는다. song은 저장값 형식의 곡({ title, artist })이다
+ */
+const starName = (song) =>
+  isBlankText(song.artist ?? '') ? `${song.title.trim()} 즐겨찾기` : `${song.title.trim()}, ${song.artist.trim()} 즐겨찾기`
 /** 곡이 있는 뷰어 헤더의 버튼(문서 순서 = Tab 순서) */
 const VIEWER_BUTTONS = [BACK_BUTTON_NAME, '즐겨찾기', '곡 수정', '곡 삭제']
 /** 곡 추가·수정 폼의 입력 요소(레이블)와 버튼(문서 순서) */
@@ -101,6 +108,13 @@ const VIEWER_SHIFT_TAB_STOPS = ['곡 삭제', '곡 수정', '즐겨찾기', BACK
 const MAX_TAB_PRESSES = 10
 /** 저장된 곡을 읽지 못했을 때의 안내(LoadProblemNotice) 제목 */
 const LOAD_PROBLEM_TITLE = '저장된 곡을 불러오지 못했어요'
+/**
+ * 불러오기 문제 안내 본문에서 원인을 가르는 문구(LoadProblemNotice). 제목은 같으므로 본문으로 원인을 구분한다:
+ * corrupted = 저장값을 읽었지만 손상(깨진 JSON·구조 오류), unavailable = 저장소에 접근할 수 없음(getItem 예외 등)
+ */
+const LOAD_PROBLEM_BODY = { corrupted: '손상돼 읽을 수 없어요', unavailable: '저장소에 접근할 수 없어요' }
+/** 원인별 판정 이름(메시지 라벨) */
+const LOAD_PROBLEM_LABEL = { corrupted: '손상 안내 우선', unavailable: '접근 불가 안내 우선' }
 /**
  * Phase 3·4 전용 컨트롤의 이름·글자에 들어갈 낱말(글자 크기 조절, 원문·발음 줄 스타일, 원문 숨김, 화면 꺼짐 방지,
  * JSON 백업·복원(내보내기·가져오기), 설정 화면). 이런 이름의 컨트롤이 Phase 2 화면에 있으면 안 된다
@@ -723,16 +737,23 @@ function expectPhase34Absent(id, label, ui) {
 
 /**
  * 저장된 곡을 읽지 못한 목록(손상·접근 불가): 불러오기 문제 안내가 첫 알림이고, 정상 0곡·검색 결과 없음·첫 등록 CTA로
- * 유도하지 않는다(Phase 2 지시서 1절). 정상 목록용 컨트롤(검색창·즐겨찾기만 보기·곡 추가)은 관찰값으로만 남긴다
+ * 유도하지 않는다(Phase 2 지시서 1절). kind('corrupted' | 'unavailable')는 기대하는 원인이다. 첫 알림 본문에 그 원인의
+ * 문구가 있고 다른 원인의 문구가 없어야 한다(접근 불가를 손상으로 안내하거나 그 반대면 실패).
+ * 정상 목록용 컨트롤(검색창·즐겨찾기만 보기·곡 추가)은 관찰값으로만 남긴다
  */
-async function expectLoadProblemFirst(id, prefix, page) {
+async function expectLoadProblemFirst(id, prefix, page, kind) {
+  if (!Object.hasOwn(LOAD_PROBLEM_BODY, kind)) throw new Error(`expectLoadProblemFirst: 알 수 없는 kind ${fmt(kind)}`)
+  const other = kind === 'corrupted' ? 'unavailable' : 'corrupted'
   const ui = await inspectUi(page)
   const leaks = [EMPTY_TEXT, NO_RESULTS_TEXT, FIRST_SONG_CTA].filter((text) => ui.bodyText.includes(text))
   const first = ui.alerts[0] ?? null
+  const hasOwn = first !== null && first.includes(LOAD_PROBLEM_BODY[kind])
+  const hasOther = first !== null && first.includes(LOAD_PROBLEM_BODY[other])
   expectThat(
     id,
-    first !== null && first.startsWith(LOAD_PROBLEM_TITLE) && leaks.length === 0,
-    `${prefix} 손상 안내 우선: 첫 알림 ${first === null ? '없음' : fmt(`${first.slice(0, 40)}…`)}, ` +
+    first !== null && first.startsWith(LOAD_PROBLEM_TITLE) && hasOwn && !hasOther && leaks.length === 0,
+    `${prefix} ${LOAD_PROBLEM_LABEL[kind]}: 첫 알림 ${first === null ? '없음' : fmt(`${first.slice(0, 60)}…`)}, ` +
+      `'${LOAD_PROBLEM_BODY[kind]}' 있음=${hasOwn}·'${LOAD_PROBLEM_BODY[other]}' 없음=${!hasOther}, ` +
       `정상 0곡·검색 결과 없음·첫 등록 문구 ${leaks.length ? fmt(leaks) : '없음'}`,
   )
   info(id, `${prefix} 화면 컨트롤: 버튼 ${fmt(buttonNames(ui))}, 입력 ${fmt(ui.inputs.map((i) => i.name))}`)
@@ -1097,7 +1118,7 @@ async function devPhase(browser) {
           s.initialRaw === c.raw && s.raw === c.raw && songKeyWrites(s.log).length === 0,
           `[dev ${c.label}] 원본 ${fmt(c.raw)} 바이트 그대로 보존=${s.raw === c.raw}, 로드 중 곡 키 쓰기 ${songKeyWrites(s.log).length}회(샘플 미주입)`,
         )
-        await expectLoadProblemFirst('8', `[dev ${c.label}]`, page)
+        await expectLoadProblemFirst('8', `[dev ${c.label}]`, page, 'corrupted')
         await shot(page, `08-dev-corrupted-${c.slug}.png`)
         const w = await page.evaluate(
           async ([id]) => {
@@ -1196,7 +1217,7 @@ async function checkPhase2Ui(page) {
   const stars = []
   for (const cardId of listIds) {
     const song = songsById.get(cardId)
-    const name = starName(song?.title ?? `(저장값에 없는 ID ${cardId})`)
+    const name = starName(song ?? { title: `(저장값에 없는 ID ${cardId})`, artist: '' })
     const star = page.getByRole('button', { name, exact: true })
     const count = await star.count()
     stars.push({ name, count, pressed: count === 1 ? await star.getAttribute('aria-pressed') : null, expected: String(song?.isFavorite === true) })
@@ -1371,7 +1392,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
           s.initialRaw === c.raw && s.raw === c.raw && songKeyWrites(s.log).length === 0,
           `[preview ${c.label}] 원본 바이트 그대로 보존=${s.raw === c.raw}, 로드 중 곡 키 쓰기 ${songKeyWrites(s.log).length}회(샘플 미주입)`,
         )
-        await expectLoadProblemFirst('8', `[preview ${c.label}]`, page)
+        await expectLoadProblemFirst('8', `[preview ${c.label}]`, page, 'corrupted')
         await shot(page, `08-preview-corrupted-${c.slug}.png`)
         // 손상 상태에서 곡 주소로 바로 열어도 화면이 열리고(손상 안내, 곡 액션 없음) 목록으로 돌아갈 수 있어야 한다
         await page.goto(`${server.origin}/#/song/${SAMPLE1.id}`)
@@ -1419,7 +1440,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         s.h1 === APP_NAME && s.cards === 0 && s.writes === 0 && errs.pageErrors.length === 0,
         `화면 열림(제목 "${s.h1}", 안내 "${s.alert ?? '없음'}"), 카드 ${s.cards}개, localStorage 쓰기 ${s.writes}회, 페이지 예외: ${describeErrors(errs)}`,
       )
-      await expectLoadProblemFirst('E6', '[getItem 예외]', page)
+      await expectLoadProblemFirst('E6', '[getItem 예외]', page, 'unavailable')
       await shot(page, 'E6-read-error.png')
       await context.close()
     })

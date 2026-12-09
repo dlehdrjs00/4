@@ -134,12 +134,11 @@ describe('QA 판정표 2절: 검색·즐겨찾기·정렬', () => {
     expect(isFilterActive(filter)).toBe(true)
   })
 
-  it("'moon' + 즐겨찾기만 보기 0건 상태에서 X(검색어만 지움)를 고르면 즐겨찾기만 보기는 남아 → C, A", () => {
-    const zero: SongFilter = { query: 'moon', favoritesOnly: true }
-    expect(run(zero)).toEqual([])
-    const cleared: SongFilter = { ...zero, query: '' }
-    expect(cleared.favoritesOnly).toBe(true)
-    expect(run(cleared)).toEqual(['C', 'A'])
+  it("'moon' + 즐겨찾기만 보기 0건 상태에서 X(검색어만 지움)를 고른 뒤의 조건(검색어 '', 즐겨찾기만 보기 유지) → C, A", () => {
+    // 이 파일은 조건별 결과만 본다. X가 검색어만 지우고 즐겨찾기만 보기를 남기는지(목록 화면의 처리)는
+    // tests/songListPage.test.tsx가 실제 검색창과 '검색어 지우기' 버튼으로 확인한다
+    expect(run({ query: 'moon', favoritesOnly: true })).toEqual([])
+    expect(run({ query: '', favoritesOnly: true })).toEqual(['C', 'A'])
   })
 
   it("같은 0건 상태에서 필터 초기화(검색어와 즐겨찾기만 보기 모두 해제)를 고르면 → C, A, B, D", () => {

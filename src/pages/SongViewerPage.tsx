@@ -192,12 +192,14 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
       {/*
         헤더: 목록 복귀 → 곡 제목 → 즐겨찾기 → 곡 수정 → 곡 삭제(문서 순서 = Tab 순서, 제목은 포커스되지 않는다).
         아이콘 버튼 네 개(각 48px)를 고정 폭으로 두고 제목만 남는 폭에서 말줄임한다. 320px 폭에서도 제목에 약 110px가 남는다.
+        글자를 키우거나(버튼 크기도 rem이라 함께 커진다) 화면을 확대해 폭이 모자라면, 제목은 최소 6rem을 지키고 즐겨찾기·수정·삭제
+        묶음이 다음 줄 오른쪽으로 내려간다(flex-wrap·ml-auto). 한 줄에 우겨 넣으면 제목이 0px로 줄고 오른쪽 버튼이 잘린다.
         오른쪽 여백(pr-1)이 좁은 이유: 아이콘이 48px 영역 가운데 있어 아이콘 오른쪽 끝은 화면 끝에서 16px 안쪽이다
       */}
-      <header className="flex shrink-0 items-center gap-1 border-b border-white/10 pt-[env(safe-area-inset-top,0px)] pr-1 pl-1">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-1 border-b border-white/10 pt-[env(safe-area-inset-top,0px)] pr-1 pl-1">
         <BackToListButton />
-        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
-        <div className="flex shrink-0 items-center">
+        <h1 className="min-w-0 flex-[1_1_6rem] truncate text-lg font-semibold">{title}</h1>
+        <div className="ml-auto flex shrink-0 items-center">
           <button
             ref={favoriteButtonRef}
             type="button"

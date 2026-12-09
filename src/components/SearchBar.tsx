@@ -37,6 +37,7 @@ export default function SearchBar({ query, onQueryChange }: SearchBarProps) {
         text-base(16px): iOS Safari는 16px보다 작은 입력창에 포커스하면 화면을 확대한다.
         자동 대문자·자동 고침·맞춤법 검사를 끈다. 곡 제목·가수·번호를 그대로 찾을 수 있게 한다(대소문자는 비교 때 무시).
         enterKeyHint 'search': 휴대폰 키보드의 Enter 키를 '검색'으로 보인다. 입력할 때마다 결과가 바뀌므로 따로 제출하지 않는다.
+        경계 ring-white/40: 페이지 배경 대비 3:1 이상(곡 폼 입력칸과 같은 값, SongFormPage 주석 참고).
       */}
       <input
         ref={inputRef}
@@ -50,7 +51,7 @@ export default function SearchBar({ query, onQueryChange }: SearchBarProps) {
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
-        className="h-12 w-full min-w-0 rounded-full bg-app-surface pr-12 pl-12 text-base text-app-fg ring-1 ring-white/10 transition-colors placeholder:text-zinc-400 hover:bg-app-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus"
+        className="h-12 w-full min-w-0 rounded-full bg-app-surface pr-12 pl-12 text-base text-app-fg ring-1 ring-white/40 transition-colors placeholder:text-zinc-400 hover:bg-app-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus"
       />
       {hasQuery && (
         <button

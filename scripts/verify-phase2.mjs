@@ -11,6 +11,7 @@
  * 2. Node http로 정적 서버를 127.0.0.1의 빈 포트에 직접 띄운다. P09는 별도 서버를 띄웠다가 꺼서 오프라인을 교차 확인한다.
  * 3. 헤드리스 Chromium(390x844 모바일 에뮬레이션·터치, deviceScaleFactor 1)에서 항목마다 새 브라우저 컨텍스트(새 프로필)로
  *    실제 화면을 조작한다. 항목마다 통과/실패/미검증과 관찰값을 출력하고, 실패가 하나라도 있으면 종료 코드 1로 끝난다.
+ *    종료 코드: 0 실패 없음(미검증은 실패로 세지 않는다), 1 실패 있음, 2 알 수 없는 --only 항목, 130 중단(Ctrl+C 등 신호)
  *
  * 항목(Phase 2 지시서 5절 3항, QA 판정표 3절 01~09를 그대로 옮김)
  *   B    운영 빌드(임시 디렉터리)·정적 서버
@@ -23,21 +24,31 @@
  *        → 신규 1건·쓰기 1회, 그리고 두 번째 입력이 바뀐 화면(뷰어)의 같은 자리 버튼을 누르지 않음(대화상자·별 변화 없음)
  *   P03  검증·이탈: 제목만 비움·가사만 공백·둘 다 비움·보이지 않는 문자만(U+200B·U+3164) → 필드 오류·첫 오류 포커스·쓰기 0회.
  *        일본어·이모지 저장. 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'(+ 거절 뒤 재시도).
- *        원래 값으로 되돌린 폼·저장 성공 뒤 경고 없음, 저장 뒤 뒤로가기로 폼 재진입 없음, 직접 연 #/new·#/edit/<id> 취소
+ *        원래 값으로 되돌린 폼·저장 성공 뒤 경고 없음, 저장 뒤 뒤로가기로 폼 재진입 없음, 직접 연 #/new·#/edit/<id> 취소.
+ *        320x568·360x640에서 제목만 채우고 '저장' → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(검토 R4-1)
  *   P04  검색·별: QA 2절 데이터(A~D, 가사에 '반딧불')로 검색 예시를 실제 입력으로 재현(카드 순서), X·필터 초기화, 검색 중 쓰기 0회.
  *        카드 별 터치·키보드(Tab 뒤 Enter·Space) → URL 불변·즉시 정렬. 뷰어 별 → 가사 scrollTop 유지.
- *        즐겨찾기만 보기 중 별 끄기 → 카드 빠짐. 목록 복귀·새로고침 뒤 저장된 별과 일치. 동률(updatedAt 같음) → 저장 순서
+ *        즐겨찾기만 보기 중 별 끄기 → 카드 빠짐. 목록 복귀·새로고침 뒤 저장된 별과 일치. 동률(updatedAt 같음) → 저장 순서.
+ *        320x568에서 30곡 목록을 끝까지 내린 채 검색 → 결과 수 문구·첫 결과가 고정 검색창 아래에 보이고 입력 포커스 유지(R4-3).
+ *        제목이 같은 두 곡의 별 이름이 '<제목>, <가수> 즐겨찾기'로 구분되고 그 이름으로 누른 곡만 바뀜(R4-5)
  *   P05  삭제·빈 상태: 삭제 대화상자 취소·Esc → 같은 뷰어·쓰기 0회, 확인 → 그 곡만 삭제·목록. 마지막 곡까지 삭제 → 새로고침
- *        → '첫 번째 곡 등록하기' → #/new. 필터 결과 0건 → '필터 초기화' → 전체
+ *        → '첫 번째 곡 등록하기' → #/new. 필터 결과 0건 → '필터 초기화' → 전체. 검색어·즐겨찾기만 보기를 건 채 삭제 → 곡이
+ *        남으면 조건 유지, 마지막 곡까지 지우면 0곡 화면 → 첫 곡 등록 → 조건이 비워져 새 곡이 보임(R1-1)
  *   P06  쓰기 실패·재시도: 곡 키 쓰기만 예외인 동안 신규·수정·별(목록·뷰어)·삭제 → 안내(role=alert)·저장 원문·초안·별·카드·화면 유지,
- *        해제 뒤 같은 입력으로 재시도 → 한 번만 반영. 열린 수정 폼의 곡을 저장값에서 지운 뒤 저장 → not-found 안내·새 곡 없음
+ *        해제 뒤 같은 입력으로 재시도 → 한 번만 반영·안내 사라짐(R2-1). 열린 수정 폼의 곡을 저장값에서 지운 뒤 저장 → not-found
+ *        안내·새 곡 없음. 끝까지 내린 목록의 마지막 카드 별 실패 → 안내·'안내 닫기'가 '곡 추가'에 가리지 않고, 닫기 자리를 탭하면
+ *        안내만 닫힘(R4-4)
  *   P07  손상 잠금: 깨진 JSON·'정상 곡 + 공백 제목 곡'·'정상 곡 + 공백 가사 곡' 원문 → 목록·직접 주소(#/song·#/new·#/edit)의
  *        손상 안내, 0곡 화면·CTA·검색·곡 추가 없음(주소마다 새 탭). 정상 상태로 화면을 연 뒤 손상 3종 × 동작 5종(신규 저장·수정 저장·
- *        뷰어 별·뷰어 삭제·목록 별) 주입 → 손상 안내·쓰기 0회·원문 ===. 손상 화면과 실제 0곡 화면 구분
+ *        뷰어 별·뷰어 삭제·목록 별) 주입 → 손상 안내(손상 문구 뒤에 동작별 맥락: 원본 보존·별/삭제/입력 그대로, R2-2)·쓰기 0회·
+ *        원문 ===. 손상 화면과 실제 0곡 화면 구분
  *   P08  이동·접근성: 검색·필터 중 뷰어·폼 왕복 뒤 유지, 직접 연 신규·수정·뷰어 주소 취소·복귀, 없는 ID(#/song/x·#/edit/x),
  *        320x568 배치(검색 바 고정, TJ·금영 한 줄, 저장 버튼, 마지막 카드), 키보드만으로 카드·별·수정·삭제·목록 복귀,
  *        화면을 바꾸는 버튼(뷰어 '곡 수정', 수정 폼 '취소', 삭제·이탈 대화상자의 확인)을 더블클릭·빠른 두 번 탭 → 두 번째 입력이
- *        바뀐 화면의 같은 자리 컨트롤을 누르지 않음(판정표 문구를 넘어선 보강 점검), 높이를 줄인 화면(390x400, 가상 키보드 근사)의 저장 버튼
+ *        바뀐 화면의 같은 자리 컨트롤을 누르지 않음(판정표 문구를 넘어선 보강 점검), 높이를 줄인 화면(390x400, 가상 키보드 근사)의 저장 버튼.
+ *        글자 2배(320x568)·확대 200%(160x284)에서 뷰어 헤더 버튼 4개가 화면 안에서 눌리고 제목 폭 > 0, 평소 크기는 한 줄(R4-2).
+ *        뷰어 '곡 수정'에서 Enter 두 번(간격 없음·250ms)·길게 누름 → 쓰기 0회·updatedAt·목록 순서 그대로, 고친 값 Enter → 쓰기 1회(R3-2).
+ *        빗나간 첫 탭 바로 뒤 고쳐 누른 버튼(즐겨찾기·저장·나가기)은 전달, 빗나간 탭 → '곡 수정' → 바뀐 화면 같은 자리 탭은 버림(R3-1)
  *   P09  오프라인 회귀: 온라인 첫 방문(서비스 워커 activated, 제어되지 않으면 온라인 새로고침 1회) → 오프라인 전환·서버 종료
  *        → 실제 UI로 신규 저장 → 새로고침 → 수정 → 새로고침 → 별 → 새로고침 → 검색 → 삭제 → 새로고침(단계마다 저장값·화면 확인).
  *        A/B 업데이트(열람 중 업데이트 대기·창을 닫은 뒤 오프라인 재실행)는 npm run verify:update가 맡는다(정보로만 출력)
@@ -52,20 +63,31 @@
  * - 실패 주입: Storage.prototype.setItem을 감싸, 스위치(window.__p2.failSongWrites)가 켜진 동안 곡 키(karaoke.songs.v1)
  *   쓰기에서만 QuotaExceededError를 던진다. 읽기와 다른 키는 그대로다.
  * - 계측: localStorage setItem·removeItem·clear 호출(키·값·주입 실패 여부), HTMLDialogElement.prototype.showModal 호출 수,
- *   문서에 전달된 click(버튼 이름·event.detail·그때 주소), beforeunload 대화상자 수(Playwright dialog 이벤트. 수락해 이동을
- *   이어 간다). 기록은 문서 단위라 새로고침하면 비워진다.
+ *   문서에 전달된 click(버튼 이름·event.detail·그때 주소)과 Enter keydown(받은 요소·그때 주소), beforeunload 대화상자 수
+ *   (Playwright dialog 이벤트. 수락해 이동을 이어 간다). 기록은 문서 단위라 새로고침하면 비워진다.
+ * - 연속 입력 점검(P02 연속 제출·P08 더블클릭·빠른 두 번 탭)은 두 번째 click이 문서에 전달됐을 때(event.detail 2 이상)만
+ *   판정한다(Enter 연타는 Enter keydown 2회 이상). 전달되지 않았으면 두 번째 입력을 시험하지 못한 것이므로 미검증으로 남긴다
+ *   (조건이 거짓이면 그대로 실패). Enter 연타는 결과(새 곡·쓰기 수)만 본다: Playwright의 연속 Enter는 화면이 바뀐 뒤 들어가
+ *   저장 중 재제출 가드(savingRef)를 직접 시험하지 못하므로, 그 가드는 단위 시험과 수정 폼 저장 더블클릭이 맡는다.
+ * - 검색·필터 단계(P04·P05·P08·P09)와 필수 입력 오류(P03)는 고정 시간을 기다리지 않고, 기대 상태(카드 순서·검색 입력값·
+ *   즐겨찾기만 보기·결과 수 문구, 오류 표시·포커스)가 될 때까지 조건 대기한다(최대 LIST_WAIT_MS). 시간 안에 되지 않으면 실패로
+ *   세고 그때 읽은 실제 상태를 남긴다. 스크롤 위치는 연속 프레임에서 scrollY가 멈출 때까지 기다린 뒤 읽는다.
  *
  * 전제 조건: scripts/verify-e2e.mjs·verify-sw-update.mjs와 같다. Node 20 이상, 프로젝트 의존성 설치(npm ci), 전역 Playwright와
- * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 1분 30초 걸린다.
+ * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 1분 40초 걸린다.
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
+ * - 중단(SIGINT·SIGTERM·SIGHUP): 브라우저·서버를 닫은 뒤 진행 중이던 단계와 남은 항목을 '중단(신호)으로 미검증'으로 기록하고,
+ *   정리(C)·요약·결과 JSON(interrupted: 신호 이름)을 남긴 뒤 종료 코드 130으로 끝난다. 그러지 못하고 멈추면
+ *   FORCE_EXIT_MS 뒤에(또는 신호를 한 번 더 받으면 바로) 결과 JSON을 남기고 강제로 끝낸다.
  *
  * 옵션
  *   --only=P02,P04  지정한 항목만 실행한다(나머지 P 항목은 미검증으로 남는다)
  * 환경 변수
  *   E2E_SHOTS_DIR     스크린샷 디렉터리(기본: <OS 임시 디렉터리>/karaoke-phase2-shots). deviceScaleFactor 1
- *   E2E_RESULTS_JSON  결과를 JSON으로도 저장할 파일 경로(선택)
+ *   E2E_RESULTS_JSON  결과를 JSON으로도 저장할 파일 경로(선택). 옵션을 확인한 뒤 이전 실행의 결과 파일을 먼저 지운다
+ *                     (중단된 실행이 이전 결과를 남겨 두지 않게). interrupted는 중단 신호 이름, 끝까지 실행했으면 false다
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -124,6 +146,7 @@ const T = {
   lyricsError: '가사를 입력해 주세요.',
   notFound: '곡을 찾을 수 없어요',
   loadProblem: '저장된 곡을 불러오지 못했어요',
+  dismiss: '안내 닫기',
 }
 /** 폼 필드 레이블 */
 const LABELS = { title: '곡 제목', artist: '가수', tj: 'TJ 번호', ky: '금영(KY) 번호', lyrics: '가사' }
@@ -133,7 +156,23 @@ const STORAGE_MESSAGE = {
   'not-found': '곡을 찾을 수 없어요.',
   corrupted: '저장된 곡 데이터가 손상돼 변경 내용을 저장하지 않았어요.',
 }
-const starName = (title) => `${title.trim()} 즐겨찾기`
+/**
+ * 손상(corrupted) 실패 안내에서 저장소 안내 뒤에 화면이 덧붙이는 맥락(동작마다 다르다). 무엇이 그대로인지와 원본 보존을 알린다.
+ * 곡 폼은 src/components/SongSaveFailureNotice.tsx, 즐겨찾기(목록 별·뷰어 별)·삭제는 src/lib/songActionFailureText.ts와 같아야 한다
+ */
+const CORRUPTED_NEXT = {
+  form: '원본 데이터는 지우지 않고 그대로 보존하고 있어요. 입력한 내용은 화면에 그대로 있으니 필요하면 복사해 두세요.',
+  favorite: '별 표시는 바뀌지 않았어요. 원본 데이터는 지우지 않고 그대로 보존하고 있어요.',
+  delete: '곡은 삭제되지 않았어요. 원본 데이터는 지우지 않고 그대로 보존하고 있어요.',
+}
+/** 공백·보이지 않는 문자뿐인지(src/lib/text.ts의 isBlank와 같은 기준) */
+const isBlankText = (value) => !/[^\s\p{Default_Ignorable_Code_Point}]/u.test(value)
+/**
+ * 목록 카드 별 버튼 이름(src/components/SongCard.tsx): '<곡 제목>, <가수> 즐겨찾기', 가수가 없으면 '<곡 제목> 즐겨찾기'.
+ * 제목이 같은 곡도 구분되게 가수를 넣는다. song은 저장값 형식의 곡({ title, artist })이다
+ */
+const starName = (song) =>
+  isBlankText(song.artist ?? '') ? `${song.title.trim()} 즐겨찾기` : `${song.title.trim()}, ${song.artist.trim()} 즐겨찾기`
 const songHash = (id) => `#/song/${encodeURIComponent(id)}`
 const editHash = (id) => `#/edit/${encodeURIComponent(id)}`
 /** 목록 주소. 첫 로드 항목은 해시가 비어 있고, 앱이 바꾼 목록 주소는 '#/'다 */
@@ -222,7 +261,7 @@ const QA_SONGS = [
   qaSong('D', '새벽길', '미오', '81128', '', false, 200, ['별빛 moon Haru 0012 0054 반딧불', ...D_LONG_LINES].join('\n')),
 ]
 const QA_RAW = JSON.stringify({ initialized: true, songs: QA_SONGS })
-const qaTitle = (id) => QA_SONGS.find((s) => s.id === id).title
+const qaSongById = (id) => QA_SONGS.find((s) => s.id === id)
 /** QA 2절 마지막 행: C와 A의 수정 시각을 같게 하면 원래 상대 순서 A, C */
 const QA_TIE_RAW = JSON.stringify({
   initialized: true,
@@ -238,6 +277,27 @@ const LAYOUT_RAW = JSON.stringify({
     ),
   ],
 })
+/**
+ * P04·P06: 목록이 화면 여러 장 길이가 되는 30곡(별 없음). 제목 's1 노래 1'~'s30 노래 30', updatedAt 1001~1030(뒤 곡일수록 위).
+ * 검색어 's2'는 제목의 s2·s20~s29 11곡에만 맞는다(가수 '가수N'·TJ 10001~10030·가사에는 없다)
+ */
+const MANY_SONGS = Array.from({ length: 30 }, (_, i) =>
+  qaSong(`s${i + 1}`, `s${i + 1} 노래 ${i + 1}`, `가수${(i + 1) % 7}`, String(10001 + i), '', false, 1001 + i, `s${i + 1} 가사 첫 줄\n둘째 줄`),
+)
+const MANY_RAW = JSON.stringify({ initialized: true, songs: MANY_SONGS })
+/** P04: 제목이 같은 곡 두 개(원곡·커버, 가수 다름)와 가수 없는 곡 하나. 별 버튼 이름이 서로 구분되는지 본다 */
+const DUP_TITLE_SONGS = [
+  qaSong('L1', 'Lemon', '米津玄師', '68100', '50001', true, 300, 'Lemon 원곡 가사'),
+  qaSong('L2', 'Lemon', '커버 가수', '99999', '50002', false, 200, 'Lemon 커버 가사'),
+  qaSong('X1', '다른 곡', '', '', '', false, 100, '다른 곡 가사'),
+]
+const DUP_TITLE_RAW = JSON.stringify({ initialized: true, songs: DUP_TITLE_SONGS })
+/** P05: 둘 다 별 켠 곡 두 개(제목에 '별 곡'). 검색어·즐겨찾기만 보기를 건 채 하나씩 지운다 */
+const FILTERED_SONGS = [
+  qaSong('F1', '첫째 별 곡', '하루', '', '', true, 200, '첫째 가사'),
+  qaSong('F2', '둘째 별 곡', '', '', '', true, 100, '둘째 가사'),
+]
+const FILTERED_RAW = JSON.stringify({ initialized: true, songs: FILTERED_SONGS })
 
 /** P02: 폼으로 등록하는 곡(가수 없음, 선행 0 번호, 들여쓰기·연속 빈 줄·일한 혼합·앞뒤 공백·끝 줄바꿈) */
 const NEW_SONG = {
@@ -279,6 +339,8 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  * - rawSet: 기록·주입을 거치지 않는 원래 setItem(화면을 연 뒤 저장값을 바꾸는 시험 준비용)
  * - showModal: HTMLDialogElement.prototype.showModal 호출(대화상자 문구)
  * - clicks: 문서에 전달된 click 이벤트(눌린 버튼·링크 이름, event.detail, 그때 주소). 연속 제출 증거용
+ * - keys: 문서에 전달된 Enter keydown(받은 요소 이름, 자동 반복 여부, 그때 주소). Enter 연타 증거용
+ *   (clicks·keys 모두 window 캡처 단계에서 앱의 처리기보다 먼저 기록하므로, 앱이 버린 입력도 전달된 것으로 남는다)
  * - reset(): 기록을 비운다(시험할 동작 직전에 부른다)
  */
 const INIT_SCRIPT = `(() => {
@@ -311,7 +373,15 @@ const INIT_SCRIPT = `(() => {
     const name = el ? (el.getAttribute('aria-label') || el.textContent.replace(/\\s+/g, ' ').trim().slice(0, 20)) : String(e.target && e.target.nodeName);
     t.clicks.push({ name, detail: e.detail, hash: location.hash });
   }, true);
-  t.reset = () => { t.writes.length = 0; t.showModal.length = 0; t.clicks.length = 0; };
+  t.keys = [];
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    const el = e.target instanceof Element ? e.target : null;
+    const label = el && el.labels && el.labels[0] ? el.labels[0].textContent.replace(/\\s+/g, ' ').trim() : '';
+    const name = el ? (el.getAttribute('aria-label') || label || el.nodeName) : String(e.target && e.target.nodeName);
+    t.keys.push({ name, repeat: e.repeat, hash: location.hash });
+  }, true);
+  t.reset = () => { t.writes.length = 0; t.showModal.length = 0; t.clicks.length = 0; t.keys.length = 0; };
   if (typeof HTMLDialogElement !== 'undefined') {
     const showModal = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.showModal = function (...args) {
@@ -327,6 +397,13 @@ const INIT_SCRIPT = `(() => {
 /** @type {Map<string, {id: string, name: string, parts: {ok: boolean|null|'blocked', text: string}[]}>} */
 const checks = new Map()
 const screenshots = []
+/** 받은 중단 신호 이름(SIGINT·SIGTERM·SIGHUP). null이면 중단되지 않았다 */
+let interrupted = null
+/** 지금 실행 중인 항목(P01~P09). 강제 종료할 때 이 항목에 중단 표시를 남긴다 */
+let currentScenario = null
+let startedAt = null
+/** 결과(요약 뒤 JSON)를 이미 남겼는지. 강제 종료 경로에서 두 번 쓰지 않는다 */
+let resultsWritten = false
 
 function defineCheck(id, name) {
   checks.set(id, { id, name, parts: [] })
@@ -334,18 +411,24 @@ function defineCheck(id, name) {
 defineCheck('B', '운영 빌드(Vite JS API, OS 임시 디렉터리)·Node 정적 서버')
 defineCheck('P01', '이전 데이터: 승인 버전 사용자 곡·설정 원문 유지(ID·별·가사·설정, 샘플 미혼입, 뷰어 28px) / 새 프로필 샘플 2곡 / 전부 삭제한 프로필 0곡')
 defineCheck('P02', '등록·수정: 폼 등록 → 새 ID 뷰어·새로고침·저장값 원문, 채움→지움 수정(ID·createdAt·별 유지, updatedAt 증가), CRLF 원문 보존, 연속 제출 1건')
-defineCheck('P03', '검증·이탈: 필수값 오류(쓰기 0회)·일본어·이모지 저장, 신규·수정 × 취소·브라우저 뒤로 × 머무르기·나가기, 거절 뒤 재시도, 원복·저장 뒤 경고 없음, 직접 연 폼 취소')
-defineCheck('P04', '검색·별: QA 2절 검색 예시(실제 입력), X·필터 초기화, 검색 중 쓰기 0회, 카드 별 터치·키보드(URL 불변·즉시 정렬), 뷰어 별 스크롤 유지, 즐겨찾기만 보기에서 끄기, 복귀·새로고침 일치, 동률')
-defineCheck('P05', '삭제·빈 상태: 삭제 취소·Esc(쓰기 0회)·확인(그 곡만), 마지막 곡 삭제 → 새로고침 0곡 CTA → #/new, 필터 결과 0건 → 필터 초기화')
-defineCheck('P06', '쓰기 실패·재시도: 곡 키 쓰기 예외 중 신규·수정·별(목록·뷰어)·삭제 안내와 원문·화면 유지, 해제 뒤 재시도 1회 반영, 사라진 곡 수정 → not-found·새 곡 없음')
-defineCheck('P07', '손상 잠금: 깨진 JSON·공백 제목·공백 가사 → 목록·직접 주소 손상 안내(0곡·CTA·검색·곡 추가 없음), 연 뒤 손상 주입 → 저장·별·삭제 실패·원문 ===, 0곡 화면과 구분')
-defineCheck('P08', '이동·접근성: 검색·필터 유지 왕복, 직접 연 주소 취소·복귀, 없는 ID, 320x568 배치, 키보드만으로 카드·별·수정·삭제·목록 복귀, 낮은 화면(390x400) 저장 버튼')
+defineCheck('P03', '검증·이탈: 필수값 오류(쓰기 0회)·일본어·이모지 저장, 신규·수정 × 취소·브라우저 뒤로 × 머무르기·나가기, 거절 뒤 재시도, 원복·저장 뒤 경고 없음, 직접 연 폼 취소, 작은 화면 가사 오류 문구 보임')
+defineCheck('P04', '검색·별: QA 2절 검색 예시(실제 입력), X·필터 초기화, 검색 중 쓰기 0회, 카드 별 터치·키보드(URL 불변·즉시 정렬), 뷰어 별 스크롤 유지, 즐겨찾기만 보기에서 끄기, 복귀·새로고침 일치, 동률, 내린 채 검색 결과 보임, 같은 제목 별 이름 구분')
+defineCheck('P05', '삭제·빈 상태: 삭제 취소·Esc(쓰기 0회)·확인(그 곡만), 마지막 곡 삭제 → 새로고침 0곡 CTA → #/new, 필터 결과 0건 → 필터 초기화, 조건 건 채 마지막 곡 삭제 → 첫 곡 등록 때 조건 비움')
+defineCheck('P06', '쓰기 실패·재시도: 곡 키 쓰기 예외 중 신규·수정·별(목록·뷰어)·삭제 안내와 원문·화면 유지, 해제 뒤 재시도 1회 반영·안내 사라짐, 사라진 곡 수정 → not-found·새 곡 없음, 마지막 카드 별 실패 안내가 곡 추가에 가리지 않음')
+defineCheck('P07', '손상 잠금: 깨진 JSON·공백 제목·공백 가사 → 목록·직접 주소 손상 안내(0곡·CTA·검색·곡 추가 없음), 연 뒤 손상 주입 → 저장·별·삭제 실패(동작별 맥락 문구)·원문 ===, 0곡 화면과 구분')
+defineCheck('P08', '이동·접근성: 검색·필터 유지 왕복, 직접 연 주소 취소·복귀, 없는 ID, 320x568 배치, 키보드만으로 카드·별·수정·삭제·목록 복귀, 낮은 화면(390x400) 저장 버튼, 글자 2배·확대 200% 뷰어 헤더, 곡 수정 Enter 연타 쓰기 0회, 빗나간 탭 뒤 고쳐 누름')
 defineCheck('P09', '오프라인 회귀: 온라인 준비 → 오프라인·서버 종료 → 실제 UI로 신규·수정·별·검색·삭제와 단계별 새로고침')
 defineCheck('N', '모든 단계: 외부 요청 0건, 콘솔 에러 0건(주입 구간 제외)·잡히지 않은 예외 0건, 앱이 띄운 alert·confirm 0건')
 defineCheck('R', '실기기·홈 화면 설치본(Android Chrome·iOS Safari): 저장 직후 앱 전환·재실행·강제 종료')
 defineCheck('C', '정리: 서버 포트 닫힘·브라우저 종료·임시 디렉터리 삭제')
 
 function addPart(id, ok, text) {
+  // 중단 신호를 받은 뒤의 실패 판정은 신호 처리기가 닫은 브라우저·서버 때문일 수 있어 믿을 수 없으므로 미검증으로 남긴다.
+  // 신호 전에 나온 판정과 정리(C) 판정은 그대로 둔다
+  if (ok === false && interrupted && id !== 'C') {
+    ok = 'blocked'
+    text = `중단(${interrupted}) 뒤 판정이라 미검증: ${text}`
+  }
   checks.get(id).parts.push({ ok, text })
   const mark = ok === true ? 'OK' : ok === false ? 'X ' : ok === 'blocked' ? '--' : '··'
   console.log(`  [${id}][${mark}] ${text}`)
@@ -356,19 +439,34 @@ function expectThat(id, cond, text) {
   addPart(id, Boolean(cond), text)
   return Boolean(cond)
 }
+/**
+ * 연속 입력(더블클릭·빠른 두 번 탭·Enter 연타) 점검의 판정. 조건이 참이어도 두 번째 입력이 문서에 전달되지 않았으면
+ * (delivered false) 연속 입력을 시험하지 못한 것이므로 통과가 아니라 미검증으로 기록한다. 조건이 거짓이면 전달 여부와 관계없이 실패다
+ */
+function expectRapid(id, delivered, cond, text) {
+  if (cond && !delivered) {
+    blocked(id, `${text} → 두 번째 입력이 문서에 전달되지 않아 연속 입력을 시험하지 못함(미검증)`)
+    return false
+  }
+  return expectThat(id, cond, text)
+}
 function statusOf(check) {
   if (check.parts.some((p) => p.ok === false)) return '실패'
   if (check.parts.some((p) => p.ok === 'blocked')) return '미검증'
   if (check.parts.some((p) => p.ok === true)) return '통과'
   return '미검증'
 }
-/** 단계 하나를 실행한다. 예외는 그 항목의 실패로 기록하고 false를 돌려준다(다음 단계로 넘어간다) */
+/**
+ * 단계 하나를 실행한다. 예외는 그 항목의 실패로 기록하고 false를 돌려준다(다음 단계로 넘어간다).
+ * 중단 신호를 받은 뒤의 예외(신호 처리기가 브라우저·서버를 닫아 생긴다)는 실패가 아니라 '중단으로 미검증'으로 기록한다
+ */
 async function guard(id, fn, label = null) {
   try {
     const value = await fn()
     return value === undefined ? true : value
   } catch (err) {
-    addPart(id, false, `${label ? `[${label}] ` : ''}예외: ${errMsg(err)}`)
+    if (interrupted) blocked(id, `${label ? `[${label}] ` : ''}중단(${interrupted})으로 미검증: ${errMsg(err)}`)
+    else addPart(id, false, `${label ? `[${label}] ` : ''}예외: ${errMsg(err)}`)
     return false
   }
 }
@@ -423,11 +521,18 @@ const failedSets = (s) => songSets(s).filter((w) => w.failed)
 /** 곡 키에 영향을 주는 모든 쓰기 호출(setItem·removeItem·clear) */
 const songTouches = (s) => (s.writes ?? []).filter((w) => w.key === SONGS_KEY || w.op === 'clear')
 const describeWrites = (s) => `곡 키 setItem ${songSets(s).length}회(성공 ${okSets(s).length}, 주입 실패 ${failedSets(s).length})`
+/** 주소로 본 화면 이름 */
+const screenOf = (hash) => (hash.startsWith('#/song/') ? '뷰어' : hash.startsWith('#/edit/') ? '수정 폼' : hash === '#/new' ? '신규 폼' : hash || '목록')
 /** 기록된 click 순서: 이름(detail, 그때 화면) */
 const describeClicks = (s) =>
-  s.clicks.length === 0
-    ? 'click 없음'
-    : s.clicks.map((c) => `'${c.name}'(detail ${c.detail}, ${c.hash.startsWith('#/song/') ? '뷰어' : c.hash.startsWith('#/edit/') ? '수정 폼' : c.hash === '#/new' ? '신규 폼' : c.hash || '목록'})`).join(' → ')
+  s.clicks.length === 0 ? 'click 없음' : s.clicks.map((c) => `'${c.name}'(detail ${c.detail}, ${screenOf(c.hash)})`).join(' → ')
+/** 기록된 Enter keydown: 횟수와 받은 요소(그때 화면) */
+const describeKeys = (s) =>
+  `Enter keydown 전달 ${s.keys.length}회${s.keys.length ? `: ${s.keys.map((k) => `'${k.name}'(${screenOf(k.hash)}${k.repeat ? '·자동 반복' : ''})`).join(' → ')}` : ''}`
+/** 연속 입력의 두 번째 click이 문서에 전달됐는지: click이 2개 이상이고 두 번째가 연속 click(event.detail 2 이상)이다 */
+const secondClickDelivered = (s) => s.clicks.length >= 2 && s.clicks[1].detail >= 2
+/** 연속 제출의 두 번째 입력이 문서에 전달됐는지: 포인터는 secondClickDelivered, Enter 연타는 Enter keydown 2회 이상 */
+const rapidDelivered = (s, key) => (key === 'enter' ? s.keys.length >= 2 : secondClickDelivered(s))
 
 /** CSS 속성 선택자 값(큰따옴표 안)에 넣을 수 있게 이스케이프한다 */
 const attr = (value) => value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
@@ -506,16 +611,43 @@ let browser = null
 function removeTempSync() {
   if (TMP_ROOT && existsSync(TMP_ROOT)) rmSync(TMP_ROOT, { recursive: true, force: true })
 }
-process.on('exit', removeTempSync)
+/** 중단 신호를 받은 뒤 main이 정리·요약·결과 JSON을 마치기를 기다리는 최대 시간. 넘으면 결과 JSON만 남기고 강제로 끝낸다 */
+const FORCE_EXIT_MS = 15_000
+process.on('exit', () => {
+  // main이 결과를 남기기 전에 끝나는 중단(강제 종료 타이머·두 번째 신호): 진행 중·남은 항목에 중단 표시를 하고 결과 JSON을 남긴다
+  if (interrupted && !resultsWritten) {
+    const note = `중단(${interrupted}) 뒤 강제 종료`
+    if (currentScenario) blocked(currentScenario, `${note}로 진행 중이던 단계를 마치지 못함(미검증)`)
+    for (const check of checks.values()) {
+      if (check.parts.length === 0) blocked(check.id, `${note}로 실행·확인하지 못함(미검증)`)
+    }
+    writeResults()
+    console.error(`\n결과: ${note} — 진행 중·남은 항목은 미검증`)
+  }
+  removeTempSync()
+})
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.once(signal, () => {
-    console.error(`\n${signal} 수신: 브라우저·서버를 닫고 임시 디렉터리를 지웁니다`)
-    const closing = [
-      ...[...openContexts].map((c) => c.close().catch(() => {})),
-      browser ? browser.close().catch(() => {}) : null,
-      ...servers.map((s) => s.stop()),
-    ]
-    Promise.race([Promise.all(closing), sleep(5000)]).finally(() => process.exit(130))
+  process.on(signal, () => {
+    // 결과를 모두 남긴 뒤(프로세스가 끝나기 직전)에 받은 신호는 결과를 바꾸지 않는다
+    if (resultsWritten) process.exit(process.exitCode ?? 0)
+    // 두 번째 신호: 기다리지 않고 끝낸다(위 exit 처리기가 결과 JSON을 남기고 임시 디렉터리를 지운다)
+    if (interrupted) {
+      console.error(`\n${signal} 다시 수신: 기다리지 않고 종료합니다`)
+      process.exit(130)
+    }
+    interrupted = signal
+    process.exitCode = 130
+    console.error(`\n${signal} 수신: 브라우저·서버를 닫고, 진행 중·남은 항목을 '중단으로 미검증'으로 기록한 뒤 끝냅니다`)
+    // 자원만 닫고 main은 계속 진행시킨다. 진행 중인 단계는 닫힌 브라우저 때문에 예외로 끝나고(guard가 미검증으로 기록),
+    // main이 남은 항목·집계를 미검증으로 남긴 뒤 정리(C)·요약·결과 JSON을 쓰고 130으로 끝난다
+    for (const context of openContexts) context.close().catch(() => {})
+    browser?.close().catch(() => {})
+    for (const server of servers) server.stop()
+    // main이 멈추면(빌드 도구·닫히지 않는 핸들) 더 기다리지 않는다. 위 exit 처리기가 결과 JSON을 남긴다
+    setTimeout(() => {
+      console.error(`\n중단 뒤 ${secs(FORCE_EXIT_MS)} 안에 끝나지 않아 강제로 종료합니다`)
+      process.exit(130)
+    }, FORCE_EXIT_MS).unref()
   })
 }
 
@@ -815,6 +947,8 @@ async function readScreen(page) {
         cards,
         search: search ? { value: search.value, name: nameOf(search), focused: active === search } : null,
         favoritesOnly: favoritesOnly?.getAttribute('aria-pressed') ?? null,
+        // 목록의 결과 수 문구(role="status": '전체 N곡' 또는 'N곡 중 M곡')
+        resultStatus: clean(document.querySelector('main [role="status"]')?.textContent) || null,
         buttons: buttons.map((b) => nameOf(b)),
         headerButtons: Array.from(document.querySelectorAll('header button')).map((b) => ({
           name: nameOf(b),
@@ -841,6 +975,7 @@ async function readScreen(page) {
         showModal: t ? t.showModal.length : null,
         showModalTexts: t ? t.showModal.slice() : [],
         clicks: t ? t.clicks.map((c) => ({ ...c })) : [],
+        keys: t ? t.keys.map((k) => ({ ...k })) : [],
       }
     },
     { songsKey: SONGS_KEY, settingsKey: SETTINGS_KEY, labels: LABELS },
@@ -971,12 +1106,61 @@ async function backToList(page) {
 async function browserBack(page) {
   await page.goBack({ waitUntil: 'commit', timeout: 5000 }).catch(() => null)
 }
-/** 검색어를 실제 입력(한 글자씩)으로 넣는다. 빈 문자열이면 지우기만 한다 */
-async function typeQuery(page, query) {
+/** 검색·필터 단계에서 기대 상태를 기다리는 최대 시간(조건 대기의 상한. 동기로 다시 그리는 지금 앱은 곧바로 풀린다) */
+const LIST_WAIT_MS = 5000
+/** 목록 결과 수 문구(SongListPage의 role="status"): 검색어나 즐겨찾기만 보기가 걸려 있으면 'N곡 중 M곡', 아니면 '전체 N곡' */
+const resultStatus = (total, shown, filtered) => (filtered ? `${total}곡 중 ${shown}곡` : `전체 ${total}곡`)
+/**
+ * 목록이 기대 상태가 될 때까지 기다린다(조건 대기). want에 준 값만 본다:
+ * ids(카드 순서) · count(카드 수) · query(검색 입력값) · favoritesOnly(토글 aria-pressed 'true'|'false') · status(결과 수 문구).
+ * 시간 안에 되면 true, 아니면 false를 돌려준다. 시간 초과는 부르는 쪽이 실패로 세고, 판정 메시지에는 readScreen으로 그때 읽은 실제 목록을 남긴다
+ */
+async function waitListState(page, want, timeout = LIST_WAIT_MS) {
+  return waitFor(
+    page,
+    (w) => {
+      const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
+      const ids = Array.from(document.querySelectorAll('a[data-song-id]'), (a) => a.dataset.songId)
+      const search = document.querySelector('input[type="search"]')
+      const toggle = Array.from(document.querySelectorAll('button')).find((b) => !b.closest('dialog') && clean(b.textContent) === '즐겨찾기만 보기')
+      const status = clean(document.querySelector('main [role="status"]')?.textContent)
+      return (
+        (w.ids == null || (ids.length === w.ids.length && ids.every((v, i) => v === w.ids[i]))) &&
+        (w.count == null || ids.length === w.count) &&
+        (w.query == null || search?.value === w.query) &&
+        (w.favoritesOnly == null || toggle?.getAttribute('aria-pressed') === w.favoritesOnly) &&
+        (w.status == null || status === w.status)
+      )
+    },
+    want,
+    timeout,
+  ).then(
+    () => true,
+    () => false,
+  )
+}
+/** 조건 대기 결과를 메시지에 붙일 꼬리말(시간 초과일 때만) */
+const waitNote = (settled) => (settled ? '' : ` [기대 상태가 ${secs(LIST_WAIT_MS)} 안에 나오지 않음]`)
+/**
+ * 검색어를 실제 입력(한 글자씩)으로 넣는다. 결과를 기다리는 일은 부르는 쪽이 한다(waitListState).
+ * - 기본: 입력창을 비운다(fill('')). clearedWant를 주면 목록이 그 상태(검색어 없는 목록)로 돌아온 것을 기다린 뒤 입력한다.
+ *   직전 단계와 기대 결과가 같은 단계(예: ' 별 ' → C·A 다음의 'hARu' → C·A)도 '검색어 없는 목록 → 기대 결과'로 화면이
+ *   실제로 바뀌어야 통과하게 하려는 것이다(화면이 늦거나 바뀌지 않아 직전 결과를 읽고 통과하는 일을 막는다).
+ * - replace: 비우지 않고 지금 검색어를 모두 선택한 채 입력해 바꾼다. 기대 결과가 검색어 없는 목록과 같은 단계(공백뿐)를
+ *   결과가 다른 직전 상태에서 시험할 때 쓴다.
+ * 돌려주는 값: clearedWant를 기다린 결과(true·false). 기다리지 않았으면 null
+ */
+async function typeQuery(page, query, { replace = false, clearedWant = null } = {}) {
   const box = page.getByRole('searchbox', { name: T.search })
-  await box.fill('')
+  let cleared = null
+  if (replace) {
+    await box.selectText()
+  } else {
+    await box.fill('')
+    if (clearedWant) cleared = await waitListState(page, clearedWant)
+  }
   if (query !== '') await box.pressSequentially(query, { delay: 15 })
-  await sleep(150)
+  return cleared
 }
 /** 열려 있는 대화상자가 있으면 Esc로 닫는다(앞 단계가 남긴 대화상자 정리) */
 async function closeStrayDialog(page) {
@@ -1027,6 +1211,85 @@ async function rectOf(locator) {
 const rectText = (r) => `x ${r.left}~${r.right}·y ${r.top}~${r.bottom}`
 const inViewport = (r) => r.top >= 0 && r.left >= 0 && r.bottom <= r.viewportH && r.right <= r.viewportW
 const noHorizontalOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+/** 두 사각형(rectOf·hitTest 형식)이 겹치는지(변만 맞닿으면 겹치지 않음) */
+const rectsOverlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+/**
+ * 문서 스크롤이 멈출 때까지(연속 세 프레임 동안 scrollY가 같음) 기다린다(조건 대기). limit 안에 멈추지 않으면 false를 돌려준다.
+ * 판정은 부르는 쪽이 그 뒤에 잰 위치로 한다. 앱은 부드러운 스크롤을 쓰지 않아 보통 몇 프레임 안에 멈춘다
+ */
+async function waitScrollSettled(page, limit = 2000) {
+  return page.evaluate(
+    (ms) =>
+      new Promise((resolve) => {
+        const start = performance.now()
+        let last = window.scrollY
+        let same = 0
+        const tick = () => {
+          if (window.scrollY === last) {
+            same += 1
+          } else {
+            same = 0
+            last = window.scrollY
+          }
+          if (same >= 3) resolve(true)
+          else if (performance.now() - start > ms) resolve(false)
+          else requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      }),
+    limit,
+  )
+}
+/** (x, y)에서 실제로 눌리는 요소와 그 요소를 감싼 버튼·링크의 이름(버튼·링크 밖이면 control null = 빗나간 탭) */
+async function describePoint(page, x, y) {
+  return page.evaluate(
+    ([px, py]) => {
+      const el = document.elementFromPoint(px, py)
+      if (!el) return { desc: '없음', control: null }
+      const control = el.closest('a[href], button, summary, [role="button"]')
+      const nameOf = (e) => e.getAttribute('aria-label') || e.textContent.replace(/\s+/g, ' ').trim().slice(0, 20)
+      const tag = el.tagName.toLowerCase()
+      const label = el.getAttribute('aria-label')
+      return { desc: control ? `${tag}('${nameOf(control)}' 안)` : `${tag}${label ? `[${label}]` : ''}`, control: control ? nameOf(control) : null }
+    },
+    [x, y],
+  )
+}
+/**
+ * 폼 필드(레이블 문구)의 오류 문구(aria-describedby) 위치와 고정 헤더 아래끝·화면 높이.
+ * 오류 문구가 헤더 아래끝과 화면 아래끝 사이에 있으면 사용자가 스크롤하지 않고 읽을 수 있다
+ */
+async function errorPlacement(page, labelText) {
+  return page.evaluate((text) => {
+    const label = Array.from(document.querySelectorAll('label')).find((l) => l.textContent.replace(/\s+/g, ' ').trim() === text)
+    const control = label?.control ?? null
+    const errorId = control?.getAttribute('aria-describedby') ?? null
+    const error = errorId ? document.getElementById(errorId) : null
+    const header = document.querySelector('header')
+    if (!error || !header) return { found: false, scrollY: Math.round(window.scrollY), viewportH: window.innerHeight }
+    const r = error.getBoundingClientRect()
+    return {
+      found: true,
+      text: error.textContent.replace(/\s+/g, ' ').trim(),
+      top: Math.round(r.top),
+      bottom: Math.round(r.bottom),
+      headerBottom: Math.round(header.getBoundingClientRect().bottom),
+      viewportH: window.innerHeight,
+      scrollY: Math.round(window.scrollY),
+      focused: document.activeElement === control,
+    }
+  }, labelText)
+}
+const placementText = (m) =>
+  m.found ? `오류 문구 ${fmt(m.text)} y ${m.top}~${m.bottom}(헤더 아래끝 ${m.headerBottom}, 화면 높이 ${m.viewportH}, scrollY ${m.scrollY})` : `오류 문구 없음(scrollY ${m.scrollY})`
+const placementVisible = (m) => m.found && m.top >= m.headerBottom && m.bottom <= m.viewportH
+/**
+ * 문서 글자 크기(html font-size)를 px로 고정하는 초기화 스크립트(OS·브라우저 글자 크기 키우기의 근사). 앱보다 먼저 실행되고,
+ * 문서 요소가 아직 없으면 DOMContentLoaded에서 건다. 앱의 크기 단위(rem)가 함께 커진다
+ */
+const rootFontSizeInit = (px) =>
+  `(() => { const apply = () => { if (document.documentElement) document.documentElement.style.setProperty('font-size', '${px}px', 'important'); };` +
+  ` apply(); document.addEventListener('DOMContentLoaded', apply); })();`
 
 /** 목록의 별·순서가 저장값과 같은지(별 = 저장된 isFavorite, 순서 = 스크립트가 따로 계산한 표시 순서) */
 function listMatchesStore(s) {
@@ -1396,22 +1659,27 @@ async function scenarioP02(origin) {
           await resetCounters(page)
           await rapidSubmit(page, r.key)
           await waitFor(page, () => location.hash.startsWith('#/song/') && document.querySelector('main[aria-label="가사"]') !== null)
-          await sleep(300)
+          await settleRapid(page, r.key)
           s = await readScreen(page)
           const added = songsOf(s.raw).filter((x) => !ids0.includes(x.id))
-          expectThat(
+          const resultOk = added.length === 1 && added[0].title === r.title && okSets(s).length === 1 && s.hash === songHash(added[0].id)
+          const resultText = `${r.label} → 새 곡 ${added.length}건, ${describeWrites(s)}, 화면 ${s.hash}`
+          expectRapid(
             id,
-            added.length === 1 && added[0].title === r.title && okSets(s).length === 1 && s.hash === songHash(added[0].id),
-            `${r.label} → 새 곡 ${added.length}건, ${describeWrites(s)}, 화면 ${s.hash}`,
+            rapidDelivered(s, r.key),
+            resultOk,
+            r.key === 'enter'
+              ? `${resultText}, ${describeKeys(s)} — 결과(신규 1건·쓰기 1회)만 보는 검사다. 저장 중 다시 제출을 막는 가드(savingRef)는 ` +
+                  `단위 시험(tests/songFormPage.test.tsx '연속 제출…은 신규 1건')과 아래 수정 폼 저장 더블클릭이 맡는다`
+              : `${resultText}, click 순서 ${describeClicks(s)}`,
           )
           const deleteRect = await rectOf(page.locator('header button[aria-label="곡 삭제"]'))
-          expectThat(
-            id,
-            s.openDialogs === 0 && s.showModal === 0 && added[0]?.isFavorite === false && headerPressed(s) === 'false',
+          const strayOk = s.openDialogs === 0 && s.showModal === 0 && added[0]?.isFavorite === false && headerPressed(s) === 'false'
+          const strayText =
             `${r.label} 뒤 새 곡 뷰어에 의도하지 않은 동작 없음: 열린 대화상자 ${s.openDialogs}개(showModal ${s.showModal}회${s.showModalTexts.length ? `: ${short(s.showModalTexts[0], 40)}` : ''}), ` +
-              `새 곡 별 ${added[0]?.isFavorite}, 헤더 '즐겨찾기' aria-pressed ${headerPressed(s)}, click 순서 ${describeClicks(s)} ` +
-              `(폼 '${T.save}' ${rectText(saveRect)}, 뷰어 '${T.delete}' ${rectText(deleteRect)})`,
-          )
+            `새 곡 별 ${added[0]?.isFavorite}, 헤더 '즐겨찾기' aria-pressed ${headerPressed(s)}, click 순서 ${describeClicks(s)}` +
+            `${r.key === 'enter' ? `, ${describeKeys(s)}` : ''} (폼 '${T.save}' ${rectText(saveRect)}, 뷰어 '${T.delete}' ${rectText(deleteRect)})`
+          expectRapid(id, rapidDelivered(s, r.key), strayOk, strayText)
           if (s.openDialogs > 0) await shot(page, `P02-3-rapid-${r.key}-stray-dialog.png`)
           await closeStrayDialog(page)
           await backToList(page)
@@ -1430,20 +1698,26 @@ async function scenarioP02(origin) {
           await resetCounters(page)
           await rapidSubmit(page, r.key)
           await waitViewer(page, song.id)
-          await sleep(300)
+          await settleRapid(page, r.key)
           s = await readScreen(page)
           const deleteRect = await rectOf(page.locator('header button[aria-label="곡 삭제"]'))
-          expectThat(
+          const resultOk = okSets(s).length === 1 && findSong(s.raw, song.id)?.title === newTitle && songsOf(s.raw).length === count0
+          const resultText = `수정 폼 ${r.label} → ${describeWrites(s)}, 같은 곡 제목 반영=${findSong(s.raw, song.id)?.title === newTitle}, 곡 수 ${count0} → ${songsOf(s.raw).length}(새 곡 없음)`
+          expectRapid(
             id,
-            okSets(s).length === 1 && findSong(s.raw, song.id)?.title === newTitle && songsOf(s.raw).length === count0,
-            `수정 폼 ${r.label} → ${describeWrites(s)}, 같은 곡 제목 반영=${findSong(s.raw, song.id)?.title === newTitle}, 곡 수 ${count0} → ${songsOf(s.raw).length}(새 곡 없음)`,
+            rapidDelivered(s, r.key),
+            resultOk,
+            r.key === 'enter'
+              ? `${resultText}, ${describeKeys(s)} — 결과(쓰기 1회·새 곡 없음)만 보는 검사다. 저장 중 다시 제출을 막는 가드(savingRef)는 ` +
+                  `단위 시험(tests/songFormPage.test.tsx '연속 제출…은 신규 1건')과 수정 폼 저장 더블클릭이 맡는다`
+              : `${resultText}, click 순서 ${describeClicks(s)}`,
           )
-          expectThat(
-            id,
-            s.openDialogs === 0 && s.showModal === 0 && findSong(s.raw, song.id)?.isFavorite === fav0 && headerPressed(s) === String(fav0),
+          const strayOk = s.openDialogs === 0 && s.showModal === 0 && findSong(s.raw, song.id)?.isFavorite === fav0 && headerPressed(s) === String(fav0)
+          const strayText =
             `수정 폼 ${r.label} 뒤 뷰어에 의도하지 않은 동작 없음: 열린 대화상자 ${s.openDialogs}개(showModal ${s.showModal}회${s.showModalTexts.length ? `: ${short(s.showModalTexts[0], 40)}` : ''}), ` +
-              `별 ${fav0} → ${findSong(s.raw, song.id)?.isFavorite}, click 순서 ${describeClicks(s)} (폼 '${T.save}' ${rectText(saveRect)}, 뷰어 '${T.delete}' ${rectText(deleteRect)})`,
-          )
+            `별 ${fav0} → ${findSong(s.raw, song.id)?.isFavorite}, click 순서 ${describeClicks(s)}${r.key === 'enter' ? `, ${describeKeys(s)}` : ''} ` +
+            `(폼 '${T.save}' ${rectText(saveRect)}, 뷰어 '${T.delete}' ${rectText(deleteRect)})`
+          expectRapid(id, rapidDelivered(s, r.key), strayOk, strayText)
           if (s.openDialogs > 0) await shot(page, `P02-4-edit-rapid-${r.key}-stray-dialog.png`)
           await closeStrayDialog(page)
           await backToList(page)
@@ -1477,10 +1751,46 @@ async function doubleActivate(page, locator, kind) {
   await page.touchscreen.tap(x, y)
   await page.touchscreen.tap(x, y)
 }
-/** 두 번째 click까지 문서에 전달되기를 잠시 기다린다(전달되지 않아도 넘어간다) */
+/**
+ * 두 번째 click까지 문서에 전달되기를 기다린 뒤(최대 2초) 300ms를 더 지켜본다.
+ * 300ms는 판정을 기다리는 시간이 아니라 '두 번째 입력이 아무 일도 일으키지 않음'(대화상자·이동·쓰기 없음)을 보는 관찰 창이다.
+ * 일어나지 않아야 할 일은 조건으로 기다릴 수 없어 짧게 지켜본다.
+ * 돌려주는 값: 기다리던 수만큼 click이 기록됐는지(전달되지 않았으면 false). 판정은 secondClickDelivered로 detail까지 본다
+ */
 async function settleClicks(page, count = 2) {
-  await page.waitForFunction((n) => window.__p2.clicks.length >= n, count, { timeout: 2000 }).catch(() => {})
+  const arrived = await page.waitForFunction((n) => window.__p2.clicks.length >= n, count, { timeout: 2000 }).then(
+    () => true,
+    () => false,
+  )
   await sleep(300)
+  return arrived
+}
+/**
+ * 연속 제출 뒤 판정 전에 둘 대기. 포인터(더블클릭·두 번 탭)는 두 번째 click을 기다린 뒤 관찰 창을 둔다(settleClicks).
+ * Enter 연타는 세 번의 keydown이 page.keyboard.press가 끝날 때 이미 전달돼 있으므로(keys 기록) 관찰 창(300ms)만 둔다
+ */
+async function settleRapid(page, key) {
+  if (key === 'enter') await sleep(300)
+  else await settleClicks(page)
+}
+/**
+ * '빗나간 첫 탭 → 버튼 고쳐 누르기'의 판정. 첫 탭이 버튼·링크 밖에 떨어졌고(missAt.control null) 두 번째 click이 그 버튼에
+ * 연속 click(event.detail 2 이상)으로 전달됐을 때만 판정한다. 그렇지 않으면 시험 조건이 성립하지 않은 것이므로 통과가 아니라
+ * 미검증으로 남긴다(expectRapid와 같은 규칙: 조건이 거짓이면 그대로 실패)
+ */
+function expectMissedTap(id, where, missAt, s, target, cond, text) {
+  const second = s.clicks[1] ?? null
+  const sequenced = s.clicks.length >= 2 && second.detail >= 2 && second.name === target
+  const full = `[${where}] 첫 탭 ${missAt.desc} → '${target}' 고쳐 누름 → ${text}, click 순서 ${describeClicks(s)}`
+  if (cond && missAt.control !== null) {
+    blocked(id, `${full} → 첫 탭이 버튼·링크('${missAt.control}')에 떨어져 빗나간 탭을 시험하지 못함(미검증)`)
+    return false
+  }
+  if (cond && !sequenced) {
+    blocked(id, `${full} → 고쳐 누른 탭이 '${target}'에 연속 click(detail 2 이상)으로 전달되지 않아 시험하지 못함(미검증)`)
+    return false
+  }
+  return expectThat(id, cond, full)
 }
 
 // ───────────────────────── P03 검증·이탈 ─────────────────────────
@@ -1515,10 +1825,29 @@ async function scenarioP03(origin) {
         ]
         for (const c of cases) {
           await fillForm(page, { title: c.title, artist: '', tj: '', ky: '', lyrics: c.lyrics })
-          await button(page, T.save).click()
-          await sleep(250)
-          const s = await readScreen(page)
           const want = { title: c.errors.includes('title'), lyrics: c.errors.includes('lyrics') }
+          // 제출 전에 포커스를 빼 둔다. 제출 뒤 첫 오류 필드에 포커스가 있으면 이번 제출의 결과다
+          // (앞 단계가 남긴 오류 표시·포커스가 이미 기대와 같아도 제출 없이 통과하지 않게 한다)
+          await page.evaluate(() => document.activeElement?.blur())
+          await button(page, T.save).click()
+          // 고정 시간을 기다리지 않고, 필드별 aria-invalid와 첫 오류 필드 포커스가 기대대로 될 때까지 조건 대기한다(시간 초과는 실패)
+          const settled = await waitFor(
+            page,
+            ({ want: w, focus, labels }) => {
+              const control = (text) => Array.from(document.querySelectorAll('label')).find((l) => l.textContent.replace(/\s+/g, ' ').trim() === text)?.control ?? null
+              const title = control(labels.title)
+              const lyrics = control(labels.lyrics)
+              if (!title || !lyrics) return false
+              const invalid = (el) => el.getAttribute('aria-invalid') === 'true'
+              return invalid(title) === w.title && invalid(lyrics) === w.lyrics && document.activeElement === (focus === 'title' ? title : lyrics)
+            },
+            { want, focus: c.focus, labels: { title: LABELS.title, lyrics: LABELS.lyrics } },
+            LIST_WAIT_MS,
+          ).then(
+            () => true,
+            () => false,
+          )
+          const s = await readScreen(page)
           const fieldOk = (key, message) =>
             want[key]
               ? s.fields[key].invalid === 'true' && s.fields[key].describedBy === message
@@ -1535,9 +1864,9 @@ async function scenarioP03(origin) {
             s.fields.lyrics.value === c.lyrics
           expectThat(
             id,
-            ok,
+            settled && ok,
             `${c.label} → 제목 aria-invalid ${s.fields.title.invalid}·설명 ${fmt(s.fields.title.describedBy)}, 가사 aria-invalid ${s.fields.lyrics.invalid}·설명 ${fmt(s.fields.lyrics.describedBy)}, ` +
-              `포커스 ${describeActive(s.active)}, 주소 ${s.hash}, 입력값 그대로=${s.fields.title.value === c.title && s.fields.lyrics.value === c.lyrics}, ${describeWrites(s)}, 원문 그대로=${s.raw === baseRaw}`,
+              `포커스 ${describeActive(s.active)}, 주소 ${s.hash}, 입력값 그대로=${s.fields.title.value === c.title && s.fields.lyrics.value === c.lyrics}, ${describeWrites(s)}, 원문 그대로=${s.raw === baseRaw}${waitNote(settled)}`,
           )
           if (c.errors.length === 2 && c.title === '') await shot(page, 'P03-1-required-errors.png')
         }
@@ -1561,6 +1890,52 @@ async function scenarioP03(origin) {
       }),
     '필수값',
   )
+
+  // 1-2. 작은 화면(320x568·360x640)에서 제목만 채우고 저장 → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(R4-1).
+  //      가사 칸(최소 288px)은 위쪽만 보여도 포커스로는 스크롤되지 않아, 칸 아래의 오류 문구가 화면 밖에 남으면 이유를 읽지 못한다.
+  //      휴대폰처럼 제목을 입력하던 상태(제목 포커스)에서 헤더 '저장'을 탭한다. 실제 화면 키보드가 화면을 가리는 경우는 실기기 항목이다
+  monitor.phase = 'P03-error-in-view'
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 360, height: 640 },
+  ]) {
+    const size = `${viewport.width}x${viewport.height}`
+    await guard(
+      id,
+      () =>
+        withPage(origin, { songsRaw: LEGACY_SONGS_RAW, viewport }, async (page) => {
+          await page.goto(`${origin}/`)
+          await waitList(page)
+          await openNewFromList(page)
+          await fillForm(page, { title: '제목만 있음' })
+          await field(page, 'title').focus()
+          const baseRaw = (await readScreen(page)).raw
+          await resetCounters(page)
+          await button(page, T.save).tap()
+          // 가사 칸이 오류 표시·포커스가 될 때까지, 이어서 스크롤이 멈출 때까지 조건 대기한다
+          const shown = await waitFor(
+            page,
+            () => document.activeElement?.tagName === 'TEXTAREA' && document.activeElement.getAttribute('aria-invalid') === 'true',
+            undefined,
+            LIST_WAIT_MS,
+          ).then(
+            () => true,
+            () => false,
+          )
+          const still = await waitScrollSettled(page)
+          const m = await errorPlacement(page, LABELS.lyrics)
+          const s = await readScreen(page)
+          expectThat(
+            id,
+            shown && still && placementVisible(m) && m.text === T.lyricsError && m.focused && songTouches(s).length === 0 && s.raw === baseRaw && s.hash === '#/new',
+            `${size} 제목만 채우고 '${T.save}' 탭 → 가사 칸 오류·포커스 ${shown}, ${placementText(m)} → 헤더 아래·화면 안=${placementVisible(m)}, ` +
+              `${describeWrites(s)}, 주소 ${s.hash}${still ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`,
+          )
+          await shot(page, `P03-3-lyrics-error-${size}.png`)
+        }),
+      `오류 위치 ${size}`,
+    )
+  }
 
   // 2. 이탈 확인: 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'
   monitor.phase = 'P03-leave'
@@ -1835,10 +2210,13 @@ async function scenarioP04(origin) {
         await page.goto(`${origin}/`)
         await waitList(page)
         let s = await readScreen(page)
+        // 검색어·필터 없는 전체 목록(QA_RAW 4곡의 표시 순서와 결과 수 문구)
+        const FULL = { ids: ['C', 'A', 'B', 'D'], query: '', favoritesOnly: 'false', status: resultStatus(4, 4, false) }
         expectThat(
           id,
-          sameArray(cardIds(s), ['C', 'A', 'B', 'D']) && s.search?.name === T.search && s.favoritesOnly === 'false',
-          `초기 목록 ${fmt(cardIds(s))}(기대 C, A, B, D), 검색 입력 이름 "${s.search?.name}", '${T.favoritesOnly}' aria-pressed ${s.favoritesOnly}`,
+          sameArray(cardIds(s), FULL.ids) && s.search?.name === T.search && s.favoritesOnly === 'false' && s.resultStatus === FULL.status,
+          `초기 목록 ${fmt(cardIds(s))}(기대 C, A, B, D), 검색 입력 이름 "${s.search?.name}", '${T.favoritesOnly}' aria-pressed ${s.favoritesOnly}, ` +
+            `결과 수 문구 ${fmt(s.resultStatus)}(기대 ${fmt(FULL.status)})`,
         )
         const searchbox = page.getByRole('searchbox', { name: T.search })
         expectThat(id, (await searchbox.count()) === 1, `role searchbox '${T.search}' ${await searchbox.count()}개`)
@@ -1846,58 +2224,102 @@ async function scenarioP04(origin) {
         const hash0 = s.hash
         const length0 = s.length
 
-        // 1. QA 2절 검색 예시(실제 입력)
+        // 1. QA 2절 검색 예시(실제 입력). 각 단계는 기대 상태(카드 순서·검색 입력값·결과 수 문구)가 될 때까지 조건 대기하고,
+        //    시간 안에 되지 않으면 실패로 세며 그때 읽은 실제 목록을 남긴다(고정 대기 뒤 한 번 읽는 판정을 하지 않는다).
+        //    검색어를 지우는 단계는 먼저 전체 목록으로 돌아온 것을 확인한 뒤 입력하므로, 직전 단계와 기대 결과가 같은 단계
+        //    (' 별 ' → 'hARu')도 화면이 '전체 목록 → 기대 결과'로 실제로 바뀌어야 통과한다.
+        //    공백뿐 검색어는 기대 결과(전체 목록)가 검색어 없는 목록과 같아 맨 앞에서 시험하면 아무것도 반영되지 않아도 통과하므로,
+        //    결과가 다른 상태('moon' → B 하나)에서 입력창 내용을 바꿔 시험한다(R5-2: 순서를 바꿨다)
         const examples = [
-          { query: '   ', expect: ['C', 'A', 'B', 'D'], note: '공백뿐' },
           { query: ' 별 ', expect: ['C', 'A'], note: '제목' },
           { query: 'hARu', expect: ['C', 'A'], note: '가수(대소문자 무시)' },
           { query: 'moon', expect: ['B'], note: '제목' },
+          { query: '   ', expect: ['C', 'A', 'B', 'D'], note: '공백뿐', replace: true, from: 'moon' },
           { query: '0012', expect: ['A'], note: 'TJ(선행 0)' },
           { query: '0054', expect: ['B'], note: '금영(선행 0)' },
           { query: '반딧불', expect: [], note: '가사에만 있음' },
         ]
+        let prevSettled = true
         for (const ex of examples) {
-          await typeQuery(page, ex.query)
+          const filtered = ex.query.trim() !== ''
+          const want = { ids: ex.expect, query: ex.query, favoritesOnly: 'false', status: resultStatus(4, ex.expect.length, filtered) }
+          // 바꿔 넣는 단계는 직전 단계('moon' → B)가 확인돼야 '다른 결과에서 바뀌었다'고 말할 수 있다
+          const fromOk = !ex.replace || prevSettled
+          const cleared = await typeQuery(page, ex.query, { replace: ex.replace, clearedWant: ex.replace ? null : FULL })
+          const settled = await waitListState(page, want)
           s = await readScreen(page)
           const noMatchOk = ex.expect.length > 0 || (s.text.includes(T.noMatch) && s.buttons.includes(T.resetFilter))
-          expectThat(
-            id,
-            sameArray(cardIds(s), ex.expect) && s.search.value === ex.query && noMatchOk && s.buttons.includes(T.clearSearch),
-            `검색 ${fmt(ex.query)}(${ex.note}) → ${fmt(cardIds(s))}(기대 ${fmt(ex.expect)}), 입력창 원문 유지=${s.search.value === ex.query}` +
-              `${ex.expect.length === 0 ? `, '${T.noMatch}' ${s.text.includes(T.noMatch)}·'${T.resetFilter}' ${s.buttons.includes(T.resetFilter)}` : ''}, '${T.clearSearch}' 버튼 ${s.buttons.includes(T.clearSearch)}`,
-          )
+          const text =
+            `검색 ${fmt(ex.query)}(${ex.note}) → ${fmt(cardIds(s))}(기대 ${fmt(ex.expect)}), 결과 수 문구 ${fmt(s.resultStatus)}(기대 ${fmt(want.status)}), ` +
+            `입력창 원문 유지=${s.search.value === ex.query}` +
+            `${ex.expect.length === 0 ? `, '${T.noMatch}' ${s.text.includes(T.noMatch)}·'${T.resetFilter}' ${s.buttons.includes(T.resetFilter)}` : ''}, '${T.clearSearch}' 버튼 ${s.buttons.includes(T.clearSearch)}` +
+            `${ex.replace ? `, ${fmt(ex.from)} 결과에서 입력창 내용을 바꿔 입력` : `, 입력 전 검색어 지움 → 전체 목록 확인 ${cleared}`}${waitNote(settled)}`
+          if (!fromOk) {
+            blocked(id, `${text} → 직전 단계(${fmt(ex.from)}) 결과를 확인하지 못해 '다른 결과에서 전체 목록으로 바뀜'을 판정할 수 없음(미검증)`)
+          } else {
+            expectThat(
+              id,
+              (ex.replace || cleared) &&
+                settled &&
+                sameArray(cardIds(s), ex.expect) &&
+                s.search.value === ex.query &&
+                s.resultStatus === want.status &&
+                noMatchOk &&
+                s.buttons.includes(T.clearSearch),
+              text,
+            )
+          }
+          prevSettled = settled
           if (ex.query === '반딧불') await shot(page, 'P04-1-search-lyrics-only-no-match.png')
         }
 
         // 2. moon + 즐겨찾기만 보기 → 0건 → X(검색어만 지움) / 다시 0건 → 필터 초기화(둘 다 해제)
-        await typeQuery(page, 'moon')
+        //    단계마다 기대 상태(카드·검색 입력값·토글 aria-pressed·결과 수 문구)를 조건 대기한다
+        const moonCleared = await typeQuery(page, 'moon', { clearedWant: FULL })
+        const moonWant = { ids: ['B'], query: 'moon', favoritesOnly: 'false', status: resultStatus(4, 1, true) }
+        const moonSettled = await waitListState(page, moonWant)
+        s = await readScreen(page)
+        const moonText = `'moon' 입력(전체 목록 확인 ${moonCleared}) → ${fmt(cardIds(s))}·${fmt(s.resultStatus)}${waitNote(moonSettled)}`
         await button(page, T.favoritesOnly).click()
-        await sleep(150)
+        const zeroWant = { ids: [], query: 'moon', favoritesOnly: 'true', status: resultStatus(4, 0, true) }
+        let settled = await waitListState(page, zeroWant)
         s = await readScreen(page)
         expectThat(
           id,
-          s.cards.length === 0 && s.text.includes(T.noMatch) && s.favoritesOnly === 'true',
-          `'moon' + '${T.favoritesOnly}' → 카드 ${s.cards.length}개, '${T.noMatch}' ${s.text.includes(T.noMatch)}, 토글 aria-pressed ${s.favoritesOnly}`,
+          moonCleared && moonSettled && settled && s.cards.length === 0 && s.text.includes(T.noMatch) && s.favoritesOnly === 'true' && s.resultStatus === zeroWant.status,
+          `${moonText} → '${T.favoritesOnly}' → 카드 ${s.cards.length}개, '${T.noMatch}' ${s.text.includes(T.noMatch)}, 토글 aria-pressed ${s.favoritesOnly}, ` +
+            `결과 수 문구 ${fmt(s.resultStatus)}(기대 ${fmt(zeroWant.status)})${waitNote(settled)}`,
         )
         await shot(page, 'P04-2-moon-favorites-only.png')
         await button(page, T.clearSearch).click()
-        await sleep(150)
+        const favWant = { ids: ['C', 'A'], query: '', favoritesOnly: 'true', status: resultStatus(4, 2, true) }
+        settled = await waitListState(page, favWant)
         s = await readScreen(page)
         expectThat(
           id,
-          s.search.value === '' && s.search.focused && s.favoritesOnly === 'true' && sameArray(cardIds(s), ['C', 'A']) && !s.buttons.includes(T.clearSearch),
-          `X('${T.clearSearch}') → 검색어 ${fmt(s.search.value)}, 입력창 포커스 ${s.search.focused}, 즐겨찾기만 보기 유지 ${s.favoritesOnly}, 카드 ${fmt(cardIds(s))}(기대 C, A), X 버튼 사라짐 ${!s.buttons.includes(T.clearSearch)}`,
+          settled &&
+            s.search.value === '' &&
+            s.search.focused &&
+            s.favoritesOnly === 'true' &&
+            sameArray(cardIds(s), ['C', 'A']) &&
+            s.resultStatus === favWant.status &&
+            !s.buttons.includes(T.clearSearch),
+          `X('${T.clearSearch}') → 검색어 ${fmt(s.search.value)}, 입력창 포커스 ${s.search.focused}, 즐겨찾기만 보기 유지 ${s.favoritesOnly}, 카드 ${fmt(cardIds(s))}(기대 C, A), ` +
+            `결과 수 문구 ${fmt(s.resultStatus)}(기대 ${fmt(favWant.status)}), X 버튼 사라짐 ${!s.buttons.includes(T.clearSearch)}${waitNote(settled)}`,
         )
-        await typeQuery(page, 'moon')
+        const againCleared = await typeQuery(page, 'moon', { clearedWant: favWant })
+        const zeroAgainSettled = await waitListState(page, zeroWant)
         s = await readScreen(page)
-        const zeroAgain = s.cards.length === 0 && s.favoritesOnly === 'true'
+        const zeroAgain = againCleared && zeroAgainSettled && s.cards.length === 0 && s.favoritesOnly === 'true'
+        const zeroAgainText = `다시 'moon' + 즐겨찾기만 보기 → ${fmt(cardIds(s))}·${fmt(s.resultStatus)}(0건=${zeroAgain})${waitNote(zeroAgainSettled)}`
         await button(page, T.resetFilter).click()
-        await sleep(150)
+        settled = await waitListState(page, FULL)
         s = await readScreen(page)
         expectThat(
           id,
-          zeroAgain && s.search.value === '' && s.favoritesOnly === 'false' && sameArray(cardIds(s), ['C', 'A', 'B', 'D']),
-          `다시 'moon' + 즐겨찾기만 보기(0건=${zeroAgain}) → '${T.resetFilter}' → 검색어 ${fmt(s.search.value)}, 토글 ${s.favoritesOnly}, 카드 ${fmt(cardIds(s))}(기대 C, A, B, D)`,
+          zeroAgain && settled && s.search.value === '' && s.favoritesOnly === 'false' && sameArray(cardIds(s), FULL.ids) && s.resultStatus === FULL.status,
+          `${zeroAgainText} → '${T.resetFilter}' → 검색어 ${fmt(s.search.value)}, 토글 ${s.favoritesOnly}, 카드 ${fmt(cardIds(s))}(기대 C, A, B, D), ` +
+            `결과 수 문구 ${fmt(s.resultStatus)}(기대 ${fmt(FULL.status)})${waitNote(settled)}`,
         )
         expectThat(
           id,
@@ -1907,7 +2329,7 @@ async function scenarioP04(origin) {
 
         // 3. 카드 별: 터치(tap) → URL 불변, 즉시 정렬
         await resetCounters(page)
-        await page.getByRole('button', { name: starName(qaTitle('B')), exact: true }).tap()
+        await page.getByRole('button', { name: starName(qaSongById('B')), exact: true }).tap()
         await waitFor(page, () => document.querySelector('a[data-song-id="B"]')?.parentElement?.querySelector('button[aria-pressed="true"]') != null)
         s = await readScreen(page)
         let match = listMatchesStore(s)
@@ -1921,13 +2343,13 @@ async function scenarioP04(origin) {
             s.length === length0 &&
             s.viewer === null &&
             okSets(s).length === 1,
-          `'${starName(qaTitle('B'))}' 터치 → aria-pressed ${pressedOf(s, 'B')}, 저장값 isFavorite ${findSong(s.raw, 'B')?.isFavorite}, 카드 ${fmt(cardIds(s))}(저장값 기준 기대 ${fmt(match.order)}), ` +
+          `'${starName(qaSongById('B'))}' 터치 → aria-pressed ${pressedOf(s, 'B')}, 저장값 isFavorite ${findSong(s.raw, 'B')?.isFavorite}, 카드 ${fmt(cardIds(s))}(저장값 기준 기대 ${fmt(match.order)}), ` +
             `주소 "${s.hash}"·history.length ${s.length} 그대로, 뷰어 열림 ${s.viewer !== null}, ${describeWrites(s)}`,
         )
 
         // 4. 카드 별: 키보드(Tab으로 포커스 → Enter 켬 → Space 끔)
         await page.locator('header h1').click()
-        const tab = await tabTo(page, (a) => a.name === starName(qaTitle('D')))
+        const tab = await tabTo(page, (a) => a.name === starName(qaSongById('D')))
         await resetCounters(page)
         await page.keyboard.press('Enter')
         await waitFor(page, () => document.querySelector('a[data-song-id="D"]')?.parentElement?.querySelector('button[aria-pressed="true"]') != null)
@@ -1949,7 +2371,7 @@ async function scenarioP04(origin) {
             s.length === length0 &&
             s.viewer === null &&
             okSets(s).length === 2,
-          `Tab ${tab.presses}회로 '${starName(qaTitle('D'))}' 포커스 → Enter → 켬·맨 앞 ${fmt(afterEnter.order)}(포커스 ${afterEnter.focus}) → Space → 끔 ${fmt(cardIds(s))}(저장값 기준 ${fmt(match.order)}), ` +
+          `Tab ${tab.presses}회로 '${starName(qaSongById('D'))}' 포커스 → Enter → 켬·맨 앞 ${fmt(afterEnter.order)}(포커스 ${afterEnter.focus}) → Space → 끔 ${fmt(cardIds(s))}(저장값 기준 ${fmt(match.order)}), ` +
             `주소·history.length 그대로, 뷰어 열림 ${s.viewer !== null}, ${describeWrites(s)}`,
         )
 
@@ -1990,25 +2412,32 @@ async function scenarioP04(origin) {
         )
 
         // 6. 즐겨찾기만 보기 중 별 끄기 → 카드가 바로 빠짐
+        //    토글을 켠 뒤 기대 상태(저장값의 즐겨찾기 곡만, 표시 순서대로)를 조건 대기하고 나서 별을 끈다
+        const storedFavorites = expectedOrder(songsOf(s.raw)).filter((x) => findSong(s.raw, x)?.isFavorite === true)
         await button(page, T.favoritesOnly).click()
-        await sleep(150)
+        const favOnlyWant = { ids: storedFavorites, query: '', favoritesOnly: 'true', status: resultStatus(4, storedFavorites.length, true) }
+        const favShown = await waitListState(page, favOnlyWant)
         s = await readScreen(page)
         const favoritesBefore = cardIds(s)
+        const favoritesText = `즐겨찾기만 보기 ${fmt(favoritesBefore)}·${fmt(s.resultStatus)}(저장값 기준 기대 ${fmt(storedFavorites)}·${fmt(favOnlyWant.status)})${waitNote(favShown)}`
         await resetCounters(page)
-        await page.getByRole('button', { name: starName(qaTitle('A')), exact: true }).click()
-        await waitFor(page, () => document.querySelector('a[data-song-id="A"]') === null)
+        await page.getByRole('button', { name: starName(qaSongById('A')), exact: true }).click()
+        const afterOff = favoritesBefore.filter((x) => x !== 'A')
+        settled = await waitListState(page, { ids: afterOff, favoritesOnly: 'true', status: resultStatus(4, afterOff.length, true) })
         s = await readScreen(page)
         expectThat(
           id,
-          favoritesBefore.includes('A') &&
+          favShown &&
+            settled &&
+            favoritesBefore.includes('A') &&
             !cardIds(s).includes('A') &&
-            sameArray(cardIds(s), favoritesBefore.filter((x) => x !== 'A')) &&
+            sameArray(cardIds(s), afterOff) &&
             findSong(s.raw, 'A')?.isFavorite === false &&
             okSets(s).length === 1,
-          `즐겨찾기만 보기 ${fmt(favoritesBefore)} → '${starName(qaTitle('A'))}' 끄기 → ${fmt(cardIds(s))}(A 빠짐), 저장값 A.isFavorite ${findSong(s.raw, 'A')?.isFavorite}`,
+          `${favoritesText} → '${starName(qaSongById('A'))}' 끄기 → ${fmt(cardIds(s))}(A 빠짐)·${fmt(s.resultStatus)}, 저장값 A.isFavorite ${findSong(s.raw, 'A')?.isFavorite}${waitNote(settled)}`,
         )
         await button(page, T.favoritesOnly).click()
-        await sleep(150)
+        const offBeforeReload = await waitListState(page, { query: '', favoritesOnly: 'false', status: resultStatus(4, 4, false) })
 
         // 7. 새로고침 뒤 저장된 별과 일치
         await page.reload()
@@ -2017,8 +2446,9 @@ async function scenarioP04(origin) {
         match = listMatchesStore(s)
         expectThat(
           id,
-          match.ok && s.search.value === '' && s.favoritesOnly === 'false',
-          `새로고침 → 카드 ${fmt(cardIds(s))}·별 ${fmt(s.cards.map((c) => `${c.id}:${c.pressed}`))}, 저장값 기준 순서 ${fmt(match.order)}·별 일치=${match.starsOk}, 검색·필터 초기화(저장하지 않음)`,
+          match.ok && s.search.value === '' && s.favoritesOnly === 'false' && s.resultStatus === FULL.status,
+          `새로고침 → 카드 ${fmt(cardIds(s))}·별 ${fmt(s.cards.map((c) => `${c.id}:${c.pressed}`))}, 저장값 기준 순서 ${fmt(match.order)}·별 일치=${match.starsOk}, ` +
+            `검색·필터 초기화(저장하지 않음, 결과 수 문구 ${fmt(s.resultStatus)}). 새로고침 전 토글 끔 확인 ${offBeforeReload}`,
         )
       }),
     '검색·별',
@@ -2035,6 +2465,113 @@ async function scenarioP04(origin) {
         expectThat(id, sameArray(cardIds(s), ['A', 'C', 'B', 'D']), `C·A의 updatedAt을 300으로 같게 → ${fmt(cardIds(s))}(기대 A, C, B, D: 동률은 저장 순서)`)
       }),
     '동률',
+  )
+
+  // 8. 목록을 끝까지 내린 채 위쪽 고정 검색창을 탭해 검색 → 결과 수 문구와 정렬상 첫 결과가 검색창 아래에 보임, 입력창 포커스 유지,
+  //    쓰기 0회(R4-3). 결과가 줄어 문서가 짧아지면 브라우저가 스크롤을 새 끝으로 잘라, 앞쪽 결과와 결과 수가 검색창 위로 숨을 수 있다
+  monitor.phase = 'P04-search-scrolled'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: MANY_RAW, viewport: { width: 320, height: 568 } }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        await waitScrollSettled(page)
+        const scrolledFrom = await page.evaluate(() => Math.round(window.scrollY))
+        const box = await page.getByRole('searchbox', { name: T.search }).boundingBox()
+        await resetCounters(page)
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+        const focused = await waitFor(page, () => document.activeElement?.getAttribute('type') === 'search', undefined, LIST_WAIT_MS).then(
+          () => true,
+          () => false,
+        )
+        await page.keyboard.type('s2', { delay: 15 })
+        // 's2'는 제목 s2·s20~s29에만 맞는다(MANY_SONGS 주석). 기대 순서는 스크립트가 따로 계산한다
+        const expectIds = expectedOrder(MANY_SONGS.filter((x) => x.title.includes('s2')))
+        const want = { ids: expectIds, query: 's2', favoritesOnly: 'false', status: resultStatus(MANY_SONGS.length, expectIds.length, true) }
+        const settled = await waitListState(page, want)
+        const still = await waitScrollSettled(page)
+        const m = await page.evaluate((firstId) => {
+          const input = document.querySelector('input[type="search"]')
+          // 위쪽에 붙는(sticky) 검색창 영역: 입력창을 감싼 요소 중 position: sticky
+          let bar = input
+          while (bar && getComputedStyle(bar).position !== 'sticky') bar = bar.parentElement
+          const box = (el) => {
+            if (!el) return null
+            const r = el.getBoundingClientRect()
+            return { top: Math.round(r.top), bottom: Math.round(r.bottom) }
+          }
+          return {
+            barBottom: Math.round((bar ?? input).getBoundingClientRect().bottom),
+            sticky: bar !== null,
+            status: box(document.querySelector('main [role="status"]')),
+            card: box(Array.from(document.querySelectorAll('a[data-song-id]')).find((a) => a.dataset.songId === firstId) ?? null),
+            viewportH: window.innerHeight,
+            scrollY: Math.round(window.scrollY),
+            focused: document.activeElement === input,
+          }
+        }, expectIds[0])
+        const shown = (r) => r !== null && r.top >= m.barBottom && r.bottom <= m.viewportH
+        const s = await readScreen(page)
+        expectThat(
+          id,
+          focused && settled && m.sticky && shown(m.status) && shown(m.card) && m.focused && songTouches(s).length === 0 && s.raw === MANY_RAW,
+          `320x568 30곡 목록 끝까지 내림(scrollY ${scrolledFrom}) → 고정 검색창 탭·'s2' 입력 → ${fmt(s.resultStatus)}(기대 ${fmt(want.status)}), 카드 ${cardIds(s).length}개(첫 결과 기대 ${expectIds[0]}). ` +
+            `검색창 아래끝 y ${m.barBottom}, 결과 수 문구 y ${m.status?.top}~${m.status?.bottom}(보임=${shown(m.status)}), 첫 결과 카드 y ${m.card?.top}~${m.card?.bottom}(보임=${shown(m.card)}), ` +
+            `scrollY ${m.scrollY}, 입력창 포커스 유지 ${m.focused}, ${describeWrites(s)}${waitNote(settled)}${still ? '' : ' [스크롤이 멈추지 않음]'}`,
+        )
+        await shot(page, 'P04-4-search-while-scrolled-320.png')
+      }),
+    '내린 채 검색',
+  )
+
+  // 9. 제목이 같은 곡(원곡·커버)의 카드 별 버튼 이름이 서로 다름(가수 포함, 가수 없는 곡은 제목만) →
+  //    화면 읽기 프로그램처럼 이름으로 고른 커버곡의 별이 그 곡만 바꿈(R4-5)
+  monitor.phase = 'P04-same-title'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: DUP_TITLE_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        let s = await readScreen(page)
+        // 기대 이름은 글자 그대로 적는다(이 스크립트의 starName 계산에 기대지 않는다)
+        const want = { L1: 'Lemon, 米津玄師 즐겨찾기', L2: 'Lemon, 커버 가수 즐겨찾기', X1: '다른 곡 즐겨찾기' }
+        const names = s.cards.map((c) => c.starName)
+        const distinct = new Set(names).size === names.length
+        const namesOk = s.cards.length === DUP_TITLE_SONGS.length && s.cards.every((c) => c.starName === want[c.id])
+        expectThat(
+          id,
+          distinct && namesOk,
+          `제목이 같은 두 곡·가수 없는 곡의 별 버튼 이름 ${fmt(s.cards.map((c) => `${c.id}: ${c.starName}`))} → 서로 다름=${distinct}, ` +
+            `기대('<제목>, <가수> 즐겨찾기', 가수 없으면 '<제목> 즐겨찾기')와 같음=${namesOk}`,
+        )
+        const coverStar = page.getByRole('button', { name: want.L2, exact: true })
+        const count = await coverStar.count()
+        if (count !== 1) {
+          expectThat(id, false, `이름 '${want.L2}'인 버튼 ${count}개(기대 1개) → 이름으로 커버곡의 별을 고를 수 없음`)
+          return
+        }
+        await resetCounters(page)
+        await coverStar.tap()
+        const turned = await waitFor(
+          page,
+          () => document.querySelector('a[data-song-id="L2"]')?.parentElement?.querySelector('button[aria-pressed="true"]') != null,
+          undefined,
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        s = await readScreen(page)
+        expectThat(
+          id,
+          turned && findSong(s.raw, 'L2')?.isFavorite === true && findSong(s.raw, 'L1')?.isFavorite === true && pressedOf(s, 'L1') === 'true' && okSets(s).length === 1,
+          `'${want.L2}' 탭 → 저장값 L2(커버) isFavorite ${findSong(s.raw, 'L2')?.isFavorite}, L1(원곡) ${findSong(s.raw, 'L1')?.isFavorite} 그대로, ${describeWrites(s)}${waitNote(turned)}`,
+        )
+      }),
+    '같은 제목 별 이름',
   )
 }
 
@@ -2099,18 +2636,19 @@ async function scenarioP05(origin) {
           `'${T.deleteOk}' → 목록(주소 "${s.hash}"), 카드 ${fmt(cardIds(s))}, 저장값 ID ${fmt(idsOf(s.raw))}, ${describeWrites(s)}`,
         )
 
-        // 3. 필터 결과 0건 → 필터 초기화 → 전체
+        // 3. 필터 결과 0건 → 필터 초기화 → 전체(단계마다 기대 상태를 조건 대기한다. 시간 초과는 실패)
         await typeQuery(page, '없는 곡 zzz')
+        const zeroSettled = await waitListState(page, { ids: [], query: '없는 곡 zzz' })
         s = await readScreen(page)
-        const zero = s.cards.length === 0 && s.text.includes(T.noMatch) && s.buttons.includes(T.resetFilter)
+        const zero = zeroSettled && s.cards.length === 0 && s.text.includes(T.noMatch) && s.buttons.includes(T.resetFilter)
         await shot(page, 'P05-2-filter-no-match.png')
         await button(page, T.resetFilter).click()
-        await sleep(150)
+        const resetSettled = await waitListState(page, { ids: [second.id], query: '' })
         s = await readScreen(page)
         expectThat(
           id,
-          zero && sameArray(cardIds(s), [second.id]) && s.search.value === '',
-          `검색 '없는 곡 zzz' → 0건·'${T.noMatch}'·'${T.resetFilter}' 보임=${zero} → '${T.resetFilter}' → 카드 ${fmt(cardIds(s))}, 검색어 ${fmt(s.search.value)}`,
+          zero && resetSettled && sameArray(cardIds(s), [second.id]) && s.search.value === '',
+          `검색 '없는 곡 zzz' → 0건·'${T.noMatch}'·'${T.resetFilter}' 보임=${zero}${waitNote(zeroSettled)} → '${T.resetFilter}' → 카드 ${fmt(cardIds(s))}, 검색어 ${fmt(s.search.value)}${waitNote(resetSettled)}`,
         )
 
         // 4. 마지막 곡 삭제 → 새로고침 → 0곡 CTA → #/new
@@ -2146,6 +2684,64 @@ async function scenarioP05(origin) {
         expectThat(id, s.hash === '#/new' && s.state?.fromList === true && s.form, `'${T.firstCta}' → ${s.hash}(history.state ${fmt(s.state)}), 폼 '${s.headerH1}'`)
       }),
     '삭제·빈 상태',
+  )
+
+  // 5. 검색어·즐겨찾기만 보기를 건 채 삭제: 곡이 남으면 조건 유지(대조, 화면을 오가도 조건을 지키는 규칙) /
+  //    마지막 곡을 지워 0곡이 되면 조건을 비움 → 첫 곡 등록 뒤 목록에 새 곡이 보임(R1-1).
+  //    0곡 화면에는 검색창·토글이 없어, 남은 조건이 새 곡을 가리면 사용자가 풀 방법을 보지 못한 채 '일치하는 곡이 없습니다'가 된다
+  monitor.phase = 'P05-filtered-last'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: FILTERED_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await typeQuery(page, '별 곡')
+        await button(page, T.favoritesOnly).click()
+        const filteredWant = { ids: ['F1', 'F2'], query: '별 곡', favoritesOnly: 'true', status: resultStatus(2, 2, true) }
+        const filtered = await waitListState(page, filteredWant)
+        // 곡이 남는 삭제(대조): F1 → 조건 그대로
+        await openCard(page, 'F1')
+        await button(page, T.delete).click()
+        await waitDialog(page, T.deleteConfirm)
+        await dialogButton(page, T.deleteOk).click()
+        await waitList(page)
+        const keptWant = { ids: ['F2'], query: '별 곡', favoritesOnly: 'true', status: resultStatus(1, 1, true) }
+        const kept = await waitListState(page, keptWant)
+        let s = await readScreen(page)
+        expectThat(
+          id,
+          filtered && kept && s.search?.value === '별 곡' && s.favoritesOnly === 'true' && sameArray(cardIds(s), ['F2']) && s.resultStatus === keptWant.status,
+          `검색 '별 곡' + 즐겨찾기만 보기(${fmt(filteredWant.status)} 확인 ${filtered}) 중 F1 삭제(곡이 남음) → 검색어 ${fmt(s.search?.value)}·토글 ${s.favoritesOnly} 유지, ` +
+            `카드 ${fmt(cardIds(s))}, ${fmt(s.resultStatus)}(기대 ${fmt(keptWant.status)})${waitNote(kept)}`,
+        )
+        // 마지막 곡 삭제 → 0곡(검색창 없음) → '첫 번째 곡 등록하기' → 저장 → 뷰어 → 목록
+        await openCard(page, 'F2')
+        await button(page, T.delete).click()
+        await waitDialog(page, T.deleteConfirm)
+        await dialogButton(page, T.deleteOk).click()
+        await waitList(page)
+        s = await readScreen(page)
+        const emptied = s.cards.length === 0 && s.text.includes(T.empty) && s.buttons.includes(T.firstCta) && s.search === null && s.raw === EMPTY_STORE_RAW
+        await button(page, T.firstCta).click()
+        await waitForm(page, T.newHeading)
+        await fillForm(page, { title: '조건 뒤 첫 곡', lyrics: '조건 뒤 첫 곡 가사' })
+        await button(page, T.save).click()
+        await waitFor(page, () => location.hash.startsWith('#/song/') && document.querySelector('main[aria-label="가사"]') !== null)
+        const created = songsOf((await readScreen(page)).raw)[0] ?? null
+        await backToList(page)
+        const freshWant = { ids: created ? [created.id] : [], query: '', favoritesOnly: 'false', status: resultStatus(1, 1, false) }
+        const fresh = await waitListState(page, freshWant)
+        s = await readScreen(page)
+        expectThat(
+          id,
+          emptied && created?.title === '조건 뒤 첫 곡' && fresh && s.search?.value === '' && s.favoritesOnly === 'false' && !s.text.includes(T.noMatch),
+          `마지막 곡 F2 삭제 → 0곡 화면(검색창 없음·'${T.firstCta}')=${emptied} → 새 곡 '조건 뒤 첫 곡' 저장 → 목록: 카드 ${fmt(cardIds(s))}, ` +
+            `검색어 ${fmt(s.search?.value)}, 토글 ${s.favoritesOnly}, ${fmt(s.resultStatus)}(기대 ${fmt(freshWant.status)}), '${T.noMatch}' ${s.text.includes(T.noMatch)}${waitNote(fresh)}`,
+        )
+        await shot(page, 'P05-4-first-song-after-filtered-delete.png')
+      }),
+    '조건 건 채 마지막 곡 삭제',
   )
 }
 
@@ -2286,7 +2882,7 @@ async function scenarioP06(origin) {
         s0 = await readScreen(page)
         await resetCounters(page)
         await setFailSongWrites(page, true)
-        await page.getByRole('button', { name: starName(crlf.title), exact: true }).click()
+        await page.getByRole('button', { name: starName(crlf), exact: true }).click()
         await waitAlert(page, writeFailed)
         s = await readScreen(page)
         expectThat(
@@ -2302,16 +2898,17 @@ async function scenarioP06(origin) {
         await shot(page, 'P06-3-list-star-failed.png')
         await setFailSongWrites(page, false)
         await resetCounters(page)
-        await page.getByRole('button', { name: starName(crlf.title), exact: true }).click()
+        await page.getByRole('button', { name: starName(crlf), exact: true }).click()
         await waitFor(page, (cid) => {
           const card = Array.from(document.querySelectorAll('a[data-song-id]')).find((a) => a.dataset.songId === cid)
           return card?.parentElement?.querySelector('button[aria-pressed="true"]') != null
         }, crlf.id)
         s = await readScreen(page)
+        // 재시도가 성공하면 실패 안내도 사라져야 한다(뷰어 별 재시도와 같은 기준, R2-1)
         expectThat(
           id,
-          findSong(s.raw, crlf.id)?.isFavorite === true && okSets(s).length === 1 && listMatchesStore(s).ok,
-          `[목록 별] 재시도 → 저장값 isFavorite ${findSong(s.raw, crlf.id)?.isFavorite}(한 번만 반전), ${describeWrites(s)}, 카드 ${fmt(cardIds(s))}`,
+          findSong(s.raw, crlf.id)?.isFavorite === true && okSets(s).length === 1 && listMatchesStore(s).ok && s.alerts.length === 0,
+          `[목록 별] 재시도 → 저장값 isFavorite ${findSong(s.raw, crlf.id)?.isFavorite}(한 번만 반전), ${describeWrites(s)}, 카드 ${fmt(cardIds(s))}, 안내 사라짐 ${s.alerts.length === 0}`,
         )
 
         // 6. 열린 수정 폼의 곡이 저장값에서 사라짐 → not-found, 새 곡 없음
@@ -2348,6 +2945,81 @@ async function scenarioP06(origin) {
         await shot(page, 'P06-4-edit-not-found.png')
       }),
     '쓰기 실패',
+  )
+
+  // 7. 끝까지 내린 목록에서 마지막 카드 별을 탭했는데 저장 실패 → 안내 본문·'안내 닫기'가 오른쪽 아래 고정 '곡 추가'에 가리지 않고,
+  //    닫기 자리를 탭하면 안내만 닫힘(곡 추가 폼으로 가지 않음)(R4-4). 안내가 화면 맨 아래에 생겨 '곡 추가'와 겹치는 경우다
+  monitor.phase = 'P06-last-card'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: MANY_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+        await waitScrollSettled(page)
+        let s = await readScreen(page)
+        const lastId = cardIds(s).at(-1)
+        const starBox = await page.locator(cardSelector(lastId)).locator('xpath=..').getByRole('button').boundingBox()
+        await resetCounters(page)
+        await setFailSongWrites(page, true)
+        await page.touchscreen.tap(starBox.x + starBox.width / 2, starBox.y + starBox.height / 2)
+        const alerted = await waitFor(
+          page,
+          (m) => Array.from(document.querySelectorAll('[role="alert"]')).some((a) => a.innerText.includes(m)),
+          STORAGE_MESSAGE['write-failed'],
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        const still = await waitScrollSettled(page)
+        await setFailSongWrites(page, false)
+        const close = await hitTest(button(page, T.dismiss))
+        const add = await hitTest(button(page, T.addSong))
+        const notice = await rectOf(page.locator('[role="alert"]').locator('xpath=..'))
+        s = await readScreen(page)
+        const covered = rectsOverlap(notice, add)
+        expectThat(
+          id,
+          alerted && close.hitSelf && inViewport(close) && !covered && failedSets(s).length === 1 && okSets(s).length === 0 && s.raw === MANY_RAW,
+          `390x844 30곡 끝까지 내림 → 마지막 카드(${lastId}) 별 탭, 쓰기 예외 → 안내 ${alerted}, '${T.dismiss}' ${rectText(close)} 가운데에서 눌리는 요소 ${close.hit}(닫기 버튼=${close.hitSelf}), ` +
+            `안내 ${rectText(notice)}·'${T.addSong}' ${rectText(add)} 겹침 ${covered}, ${describeWrites(s)}${still ? '' : ' [스크롤이 멈추지 않음]'}`,
+        )
+        await shot(page, 'P06-5-last-card-star-failed.png')
+        // 닫기 버튼이 있던 자리를 실제로 탭한다. 안내는 방금 별을 누른 자리 근처에 생기므로, 바로 닫기를 탭하면 브라우저가
+        // 별 탭에 이어진 연속 click(detail 2)으로 보고 연속 click 가드가 버린다(의도한 동작). 사용자는 안내를 읽은 뒤 닫으므로
+        // 먼저 안내 문구(버튼·링크 아님)를 한 번 짚어 별 탭과의 연속을 끊고(별·닫기에서 100px 넘게 떨어진 자리) 닫기를 탭한다.
+        // 닫기 click이 새 연속(detail 1)으로 기록되지 않았으면 시험 조건이 성립하지 않은 것이므로 미검증으로 남긴다
+        const titleBox = await rectOf(page.locator('[role="alert"] p').first())
+        const pause = { x: titleBox.left + Math.min(24, (titleBox.right - titleBox.left) / 2), y: (titleBox.top + titleBox.bottom) / 2 }
+        const closeAt = { x: (close.left + close.right) / 2, y: (close.top + close.bottom) / 2 }
+        const starAt = { x: starBox.x + starBox.width / 2, y: starBox.y + starBox.height / 2 }
+        const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) > 100
+        const pauseAt = await describePoint(page, pause.x, pause.y)
+        await resetCounters(page)
+        await page.touchscreen.tap(pause.x, pause.y)
+        const paused = await page.waitForFunction(() => window.__p2.clicks.length >= 1, undefined, { timeout: 2000 }).then(
+          () => true,
+          () => false,
+        )
+        await page.touchscreen.tap(closeAt.x, closeAt.y)
+        const dismissed = await waitFor(page, () => document.querySelector('[role="alert"]') === null, undefined, LIST_WAIT_MS).then(
+          () => true,
+          () => false,
+        )
+        s = await readScreen(page)
+        // 닫기 자리 탭의 click은 안내 문구 탭 다음(두 번째) 기록이다. 어느 요소가 받았는지는 따지지 않고(가려졌으면 '곡 추가'가 받는다)
+        // 새 연속(detail 1)으로 기록됐는지만 시험 조건으로 본다
+        const closeClick = s.clicks[1] ?? null
+        const fresh = paused && pauseAt.control === null && far(pause, starAt) && far(pause, closeAt) && closeClick !== null && closeClick.detail === 1
+        const closeText =
+          `먼저 안내 문구 ${pauseAt.desc}(x ${Math.round(pause.x)}·y ${Math.round(pause.y)}) 탭 → '${T.dismiss}' 자리 탭 → 안내 닫힘 ${dismissed}, ` +
+          `화면 ${describeDestination(s)}(기대: 목록 그대로, 곡 추가 폼 아님), ${describeWrites(s)}, click 순서 ${describeClicks(s)}${waitNote(dismissed)}`
+        if (!fresh) blocked(id, `${closeText} → 닫기 자리 탭이 별 탭과 끊긴 새 click(detail 1)으로 기록되지 않아 시험하지 못함(미검증)`)
+        else expectThat(id, dismissed && isListHash(s.hash) && !s.form && s.alerts.length === 0 && songTouches(s).length === 0, closeText)
+      }),
+    '마지막 카드 별 실패',
   )
 }
 
@@ -2432,6 +3104,7 @@ async function scenarioP07(origin) {
       },
       verify: (s, before) => s.hash === '#/new' && s.form && fmt(formValues(s)) === fmt(formValues(before)),
       note: (s) => `주소 ${s.hash}, 초안 유지`,
+      next: CORRUPTED_NEXT.form,
     },
     {
       key: 'edit-save',
@@ -2447,6 +3120,7 @@ async function scenarioP07(origin) {
       },
       verify: (s, before) => s.hash === editHash(P07_OK.id) && s.form && fmt(formValues(s)) === fmt(formValues(before)),
       note: (s) => `주소 ${s.hash}, 초안 유지`,
+      next: CORRUPTED_NEXT.form,
     },
     {
       key: 'viewer-star',
@@ -2460,6 +3134,7 @@ async function scenarioP07(origin) {
       },
       verify: (s, before) => s.hash === before.hash && s.viewer !== null && headerPressed(s) === headerPressed(before),
       note: (s) => `같은 뷰어, aria-pressed ${headerPressed(s)} 그대로`,
+      next: CORRUPTED_NEXT.favorite,
     },
     {
       key: 'viewer-delete',
@@ -2479,17 +3154,19 @@ async function scenarioP07(origin) {
       },
       verify: (s, before) => s.hash === before.hash && s.viewer !== null && s.openDialogs === 0,
       note: (s) => `대화상자 닫힘, 같은 뷰어 ${s.hash}`,
+      next: CORRUPTED_NEXT.delete,
     },
     {
       key: 'list-star',
       label: '목록 카드 별',
       async prepare() {},
       async act(page) {
-        await page.getByRole('button', { name: starName(P07_OK.title), exact: true }).click()
+        await page.getByRole('button', { name: starName(P07_OK), exact: true }).click()
         await waitAlert(page, corruptedMessage)
       },
       verify: (s, before) => isListHash(s.hash) && sameArray(cardIds(s), cardIds(before)) && pressedOf(s, P07_OK.id) === pressedOf(before, P07_OK.id),
       note: (s) => `별 ${pressedOf(s, P07_OK.id)} 그대로, 카드 순서 그대로 ${fmt(cardIds(s))}`,
+      next: CORRUPTED_NEXT.favorite,
     },
   ]
   await guard(
@@ -2516,10 +3193,13 @@ async function scenarioP07(origin) {
                 await action.act(page)
                 const s = await readScreen(page)
                 const alert = s.alerts.find((a) => a.includes(corruptedMessage)) ?? null
+                // 저장소 안내 바로 뒤에 동작별 맥락(무엇이 그대로인지·원본 보존)이 이어지는지 글자 그대로 본다(R2-2)
+                const nextOk = alert !== null && alert.includes(`${corruptedMessage} ${action.next}`)
                 expectThat(
                   id,
-                  alert !== null && s.raw === c.raw && songTouches(s).length === 0 && action.verify(s, before),
-                  `[${label}] 안내 ${short(alert, 46)}, 원문 ===${s.raw === c.raw}, ${describeWrites(s)}, ${action.note(s)}`,
+                  alert !== null && nextOk && s.raw === c.raw && songTouches(s).length === 0 && action.verify(s, before),
+                  `[${label}] 안내 ${short(alert, 46)}, 동작별 맥락 ${short(action.next, 22)} 이어짐=${nextOk}${alert !== null && !nextOk ? `(실제 ${fmt(alert)})` : ''}, ` +
+                    `원문 ===${s.raw === c.raw}, ${describeWrites(s)}, ${action.note(s)}`,
                 )
                 if (c.slug === 'syntax' && action.key === 'new-save') await shot(page, 'P07-3-inject-new-form.png')
                 if (c.slug === 'blank-lyrics' && action.key === 'viewer-delete') await shot(page, 'P07-4-inject-viewer-delete.png')
@@ -2578,10 +3258,12 @@ async function scenarioP08(origin) {
         await page.goto(`${origin}/`)
         await waitList(page)
         await typeQuery(page, '별')
+        const queried = await waitListState(page, { ids: ['C', 'A'], query: '별' })
         await button(page, T.favoritesOnly).click()
-        await sleep(150)
+        const toggled = await waitListState(page, { ids: ['C', 'A'], query: '별', favoritesOnly: 'true' })
         let s = await readScreen(page)
         const filtered = cardIds(s)
+        const filterNote = `${waitNote(queried)}${waitNote(toggled)}`
         await openCard(page, 'C')
         await backToList(page)
         s = await readScreen(page)
@@ -2600,8 +3282,8 @@ async function scenarioP08(origin) {
         const viaForm = s.search.value === '별' && s.favoritesOnly === 'true' && sameArray(cardIds(s), filtered)
         expectThat(
           id,
-          sameArray(filtered, ['C', 'A']) && viaHeader && viaBrowser && viaForm,
-          `'별' + 즐겨찾기만 보기 ${fmt(filtered)} → 뷰어 → 헤더 복귀: ${headerNote} / 뷰어 → 브라우저 뒤로: ${browserNote} / ` +
+          queried && toggled && sameArray(filtered, ['C', 'A']) && viaHeader && viaBrowser && viaForm,
+          `'별' + 즐겨찾기만 보기 ${fmt(filtered)}${filterNote} → 뷰어 → 헤더 복귀: ${headerNote} / 뷰어 → 브라우저 뒤로: ${browserNote} / ` +
             `'${T.addSong}' → '${T.cancel}': 검색어 ${fmt(s.search.value)}·토글 ${s.favoritesOnly}·카드 ${fmt(cardIds(s))}`,
         )
       }),
@@ -2735,6 +3417,81 @@ async function scenarioP08(origin) {
     '320x568',
   )
 
+  // 3-2. 뷰어 헤더를 글자 2배(html 32px, 320x568)·화면 확대 200%(CSS 뷰포트 160x284 = 320x568 화면의 200%)로 봄 → 네 버튼이 모두
+  //      화면 안에 있고 가운데를 누르면 그 버튼이 눌림, 제목 폭이 0이 아님. 평소 크기(320x568)는 지금처럼 한 줄(R4-2).
+  //      글자 크기는 앱의 rem 단위를 키우는 근사다(Android 글꼴 크기·iOS Dynamic Type 실기기 확인은 출시 전 점검표에 남긴다)
+  monitor.phase = 'P08-header-zoom'
+  const headerCases = [
+    { label: '320x568 글자 2배(html 32px)', viewport: { width: 320, height: 568 }, font: 32, oneRow: false, slug: 'font2x-320' },
+    { label: '확대 200%(CSS 뷰포트 160x284)', viewport: { width: 160, height: 284 }, font: null, oneRow: false, slug: 'zoom200-160' },
+    { label: '320x568 평소 크기', viewport: { width: 320, height: 568 }, font: null, oneRow: true, slug: 'normal-320' },
+  ]
+  for (const hc of headerCases) {
+    await guard(
+      id,
+      async () => {
+        const context = await openContext(origin, { songsRaw: QA_RAW, viewport: hc.viewport })
+        try {
+          if (hc.font) await context.addInitScript(rootFontSizeInit(hc.font))
+          const page = await context.newPage()
+          await page.goto(`${origin}/${songHash('D')}`)
+          await waitViewer(page, 'D')
+          const fontOk = await waitFor(page, (px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, hc.font ?? 16, LIST_WAIT_MS).then(
+            () => true,
+            () => false,
+          )
+          const m = await page.evaluate((names) => {
+            const header = document.querySelector('header')
+            const h1 = header?.querySelector('h1') ?? null
+            const vw = document.documentElement.clientWidth
+            const vh = window.innerHeight
+            const buttons = names.map((name) => {
+              const b = Array.from(header?.querySelectorAll('button') ?? []).find((x) => x.getAttribute('aria-label') === name) ?? null
+              if (!b) return { name, found: false }
+              const r = b.getBoundingClientRect()
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+              return {
+                name,
+                found: true,
+                left: Math.round(r.left),
+                right: Math.round(r.right),
+                top: Math.round(r.top),
+                bottom: Math.round(r.bottom),
+                inView: r.left >= 0 && r.top >= 0 && Math.round(r.right) <= vw && Math.round(r.bottom) <= vh,
+                hitSelf: hit !== null && (hit === b || b.contains(hit)),
+              }
+            })
+            const hr = h1?.getBoundingClientRect() ?? null
+            return {
+              vw,
+              rootFont: getComputedStyle(document.documentElement).fontSize,
+              h1: hr ? { width: Math.round(hr.width), top: Math.round(hr.top), bottom: Math.round(hr.bottom) } : null,
+              overflowX: document.documentElement.scrollWidth > vw,
+              buttons,
+            }
+          }, [T.back, T.favorite, T.edit, T.delete])
+          const buttonsOk = m.buttons.every((b) => b.found && b.inView && b.hitSelf)
+          const titleOk = m.h1 !== null && m.h1.width > 0
+          const tops = [...new Set(m.buttons.filter((b) => b.found).map((b) => b.top))]
+          const first = m.buttons[0]
+          const h1Mid = m.h1 ? (m.h1.top + m.h1.bottom) / 2 : null
+          const oneRow = tops.length === 1 && first.found && h1Mid !== null && h1Mid > first.top && h1Mid < first.bottom
+          expectThat(
+            id,
+            fontOk && buttonsOk && titleOk && (!hc.oneRow || oneRow),
+            `${hc.label} 뷰어 헤더: html 글자 ${m.rootFont}, 제목 폭 ${m.h1?.width}px, ` +
+              m.buttons.map((b) => (b.found ? `${b.name} x ${b.left}~${b.right}·y ${b.top}~${b.bottom}${b.inView ? '' : '(화면 밖으로 나감)'}${b.hitSelf ? '' : '(가운데가 다른 요소)'}` : `${b.name} 없음`)).join(', ') +
+              `, 버튼 줄 ${tops.length}개${hc.oneRow ? `(한 줄 유지=${oneRow})` : ''}, 가로 넘침 ${m.overflowX}${waitNote(fontOk)}`,
+          )
+          await shot(page, `P08-12-viewer-header-${hc.slug}.png`)
+        } finally {
+          await context.close().catch(() => {})
+        }
+      },
+      `헤더 ${hc.slug}`,
+    )
+  }
+
   // 4. 키보드만으로 카드·별·수정·삭제·목록 복귀
   monitor.phase = 'P08-keyboard'
   await guard(
@@ -2821,7 +3578,7 @@ async function scenarioP08(origin) {
           `키보드 '${T.delete}' Enter → 대화상자 포커스 ${describeActive(dialogFocus)} → Esc → 포커스 ${describeActive(afterEsc)} → Enter → Tab ${describeActive(onDelete)} → Enter → 목록, B 삭제(${describeWrites(s)})`,
         )
         // 목록 카드 별(Space)
-        t = await tabTo(page, (x) => x.name === starName(qaTitle('C')))
+        t = await tabTo(page, (x) => x.name === starName(qaSongById('C')))
         await resetCounters(page)
         await page.keyboard.press('Space')
         await waitFor(page, () => document.querySelector('a[data-song-id="C"]')?.parentElement?.querySelector('button[aria-pressed="false"]') != null)
@@ -2829,12 +3586,105 @@ async function scenarioP08(origin) {
         expectThat(
           id,
           t.ok && pressedOf(s, 'C') === 'false' && findSong(s.raw, 'C')?.isFavorite === false && isListHash(s.hash) && s.viewer === null && okSets(s).length === 1,
-          `키보드 Tab ${t.presses}회 '${starName(qaTitle('C'))}' → Space → aria-pressed ${pressedOf(s, 'C')}, 저장값 ${findSong(s.raw, 'C')?.isFavorite}, 주소 "${s.hash}" 그대로, 뷰어 열림 ${s.viewer !== null}`,
+          `키보드 Tab ${t.presses}회 '${starName(qaSongById('C'))}' → Space → aria-pressed ${pressedOf(s, 'C')}, 저장값 ${findSong(s.raw, 'C')?.isFavorite}, 주소 "${s.hash}" 그대로, 뷰어 열림 ${s.viewer !== null}`,
         )
         await shot(page, 'P08-6-keyboard-list.png')
       }),
     '키보드',
   )
+
+  // 4-2. 키보드로 뷰어 '곡 수정'에서 Enter를 연달아(간격 0·250ms) 또는 길게(자동 반복 keydown) 누름 → 두 번째 Enter가 열린 수정 폼의
+  //      제목 입력에서 암묵적 제출('저장' click)이 되어도 바꾼 것이 없으므로 쓰지 않음: 곡 키 쓰기 0회, updatedAt·목록 순서 그대로(R3-2).
+  //      대조: 제목을 바꾼 뒤 Enter로 저장하면 1회 쓰고 updatedAt이 바뀌어 목록 순서가 달라진다(계측이 쓰기를 잡는다는 확인).
+  //      두 번째 Enter keydown이 수정 폼의 '곡 제목' 입력에 전달됐을 때만 판정한다(아니면 연속 입력을 시험하지 못한 것이라 미검증)
+  monitor.phase = 'P08-enter-edit'
+  const enterModes = [
+    { key: 'press0', label: 'Enter 두 번(간격 없음)', gap: 0 },
+    { key: 'press250', label: 'Enter 두 번(250ms 간격)', gap: 250 },
+    { key: 'hold', label: 'Enter 길게 누름(자동 반복 keydown)' },
+    { key: 'changed', label: "대조: 제목 끝에 ' 고침'을 입력하고 Enter" },
+  ]
+  for (const mode of enterModes) {
+    await guard(
+      id,
+      () =>
+        withPage(origin, { songsRaw: QA_RAW }, async (page) => {
+          await page.goto(`${origin}/`)
+          await waitList(page)
+          const toCard = await tabTo(page, (a) => a.songId === 'D')
+          await page.keyboard.press('Enter')
+          await waitViewer(page, 'D')
+          const toEdit = await tabTo(page, (a) => a.name === T.edit, { shift: true })
+          const before = await readScreen(page)
+          const d0 = findSong(before.raw, 'D')
+          await resetCounters(page)
+          if (mode.key === 'hold') {
+            await page.keyboard.down('Enter')
+            // 첫 keydown이 연 수정 폼의 제목 입력에 포커스가 간 뒤, 같은 키의 자동 반복 keydown(repeat)을 보낸다
+            await waitFor(
+              page,
+              (label) => location.hash === '#/edit/D' && document.activeElement?.labels?.[0]?.textContent.replace(/\s+/g, ' ').trim() === label,
+              LABELS.title,
+              LIST_WAIT_MS,
+            ).catch(() => {})
+            await page.keyboard.down('Enter')
+            await page.keyboard.up('Enter')
+          } else if (mode.key === 'changed') {
+            await page.keyboard.press('Enter')
+            await waitForm(page, T.editHeading)
+            await page.keyboard.press('End')
+            await page.keyboard.type(' 고침')
+            await page.keyboard.press('Enter')
+          } else {
+            await page.keyboard.press('Enter')
+            // 두 Enter 사이의 간격(입력 조건)이다. 판정은 아래 조건 대기로 한다
+            if (mode.gap > 0) await sleep(mode.gap)
+            await page.keyboard.press('Enter')
+          }
+          // 결과가 정해질 때까지 조건 대기: 암묵적 제출이 누른 '저장' click 뒤 원래 뷰어(폼 없음)로 돌아옴
+          const back = await waitFor(
+            page,
+            (save) =>
+              window.__p2.clicks.some((c) => c.name === save) &&
+              location.hash === '#/song/D' &&
+              document.querySelector('main[aria-label="가사"]') !== null &&
+              document.querySelector('form') === null,
+            T.save,
+            LIST_WAIT_MS,
+          ).then(
+            () => true,
+            () => false,
+          )
+          const s = await readScreen(page)
+          const d1 = findSong(s.raw, 'D')
+          const second = s.keys[1] ?? null
+          const delivered = s.keys.length >= 2 && second.hash === editHash('D') && second.name === LABELS.title
+          await backToList(page)
+          const orderWant = expectedOrder(songsOf(s.raw))
+          const listed = await waitListState(page, { ids: orderWant })
+          const l = await readScreen(page)
+          const steps = `Tab으로 카드 D ${toCard.ok}·Shift+Tab으로 '${T.edit}' ${toEdit.ok}`
+          const observed =
+            `${describeKeys(s)}, click 순서 ${describeClicks(s)}, 뷰어로 돌아옴 ${back}, ${describeWrites(s)}, D.updatedAt ${d0.updatedAt} → ${d1?.updatedAt}, ` +
+            `목록 순서 ${fmt(cardIds(l))}${waitNote(back)}${waitNote(listed)}`
+          if (mode.key === 'changed') {
+            expectThat(
+              id,
+              toCard.ok && toEdit.ok && back && okSets(s).length === 1 && d1?.title === `${d0.title} 고침` && d1.updatedAt > d0.updatedAt && listed && sameArray(cardIds(l), ['C', 'A', 'D', 'B']),
+              `${steps} → ${mode.label} → 제목 ${fmt(d1?.title)}, ${observed}(기대 C, A, D, B: D가 B보다 앞)`,
+            )
+          } else {
+            expectRapid(
+              id,
+              delivered,
+              toCard.ok && toEdit.ok && back && songTouches(s).length === 0 && d1?.updatedAt === d0.updatedAt && s.raw === before.raw && listed && sameArray(cardIds(l), ['C', 'A', 'B', 'D']),
+              `${steps} → 뷰어 '${T.edit}'에서 ${mode.label} → ${observed}(기대 C, A, B, D 그대로)`,
+            )
+          }
+        }),
+      `키보드 '${T.edit}' ${mode.key}`,
+    )
+  }
 
   // 5. 화면을 바꾸는 버튼을 빠르게 두 번 누름(더블클릭·더블 탭): 두 번째 입력이 바뀐 화면의 같은 자리에 의도하지 않은 동작을 일으키지 않음
   monitor.phase = 'P08-double'
@@ -2858,8 +3708,9 @@ async function scenarioP08(origin) {
           const saveRect = s.form ? await rectOf(button(page, T.save)) : null
           const a0 = findSong(before.raw, 'A')
           const a1 = findSong(s.raw, 'A')
-          expectThat(
+          expectRapid(
             id,
+            secondClickDelivered(s),
             s.hash === editHash('A') && s.form && songTouches(s).length === 0 && s.raw === before.raw && s.openDialogs === 0,
             `뷰어 '${T.edit}' ${how} → 화면 ${describeDestination(s)}(기대: 수정 폼 ${editHash('A')}), ${describeWrites(s)}, 원문 그대로=${s.raw === before.raw}` +
               `${a1 && a0 && a1.updatedAt !== a0.updatedAt ? `(A.updatedAt ${a0.updatedAt} → ${a1.updatedAt}, 내용 변경 없이 저장)` : ''}, ` +
@@ -2880,8 +3731,9 @@ async function scenarioP08(origin) {
           await settleClicks(page)
           s = await readScreen(page)
           const backRect = s.viewer ? await rectOf(page.locator('header').getByRole('button', { name: T.back, exact: true })) : null
-          expectThat(
+          expectRapid(
             id,
+            secondClickDelivered(s),
             s.hash === songHash('A') && s.viewer !== null && !s.form && s.openDialogs === 0 && songTouches(s).length === 0,
             `변경 없는 수정 폼 '${T.cancel}' ${how} → 화면 ${describeDestination(s)}(기대: 뷰어 ${songHash('A')}), click 순서 ${describeClicks(s)} ` +
               `(폼 '${T.cancel}' ${rectText(cancelRect)}${backRect ? `, 뷰어 '${T.back}' ${rectText(backRect)}` : ''})`,
@@ -2904,8 +3756,9 @@ async function scenarioP08(origin) {
           s = await readScreen(page)
           const remaining = songsOf(before.raw).filter((x) => x.id !== 'A')
           const starsKept = remaining.every((x) => findSong(s.raw, x.id)?.isFavorite === x.isFavorite)
-          expectThat(
+          expectRapid(
             id,
+            secondClickDelivered(s),
             isListHash(s.hash) &&
               s.viewer === null &&
               !s.form &&
@@ -2933,8 +3786,9 @@ async function scenarioP08(origin) {
           await doubleActivate(page, dialogButton(page, T.leave), kind)
           await settleClicks(page)
           s = await readScreen(page)
-          expectThat(
+          expectRapid(
             id,
+            secondClickDelivered(s),
             isListHash(s.hash) && s.viewer === null && !s.form && s.raw === before.raw && songTouches(s).length === 0,
             `이탈 대화상자 '${T.leave}' ${how} → 화면 ${describeDestination(s)}(기대: 목록), 저장 원문 그대로=${s.raw === before.raw}, ${describeWrites(s)}, ` +
               `click 순서 ${describeClicks(s)} (대화상자 '${T.leave}' ${rectText(leaveRect)})`,
@@ -2944,6 +3798,184 @@ async function scenarioP08(origin) {
       `${how}`,
     )
   }
+
+  // 5-2. 빗나간 첫 탭 바로 뒤 버튼을 고쳐 누름(R3-1): 첫 탭(제목·빈 곳·대화상자 여백)은 화면을 바꾸지 않았으므로, 브라우저가 연속 click
+  //      (detail 2)을 붙여도 고쳐 누른 버튼은 동작해야 한다. 제목(h1) → '즐겨찾기', 신규 폼 헤더 빈 곳 → '저장', 이탈 대화상자 여백 → '나가기'.
+  //      이어서 빗나간 탭 → '곡 수정'(detail 2, 수정 폼이 열림) → 바뀐 화면 같은 자리의 '저장'(detail 3)은 버려야 한다(변경 없는 저장 없음).
+  //      헤드리스 Chromium(터치 에뮬레이션)은 가까운 자리·짧은 간격의 두 탭을 연속 click으로 묶는다(이 환경 실측: 40px·380ms 안은 묶고
+  //      60px나 400ms면 묶지 않음). 두 탭은 그 안(10~20px 거리, 곧바로)에서 보낸다(입력 조건)
+  monitor.phase = 'P08-missed-tap'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: QA_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await openCard(page, 'D')
+        const before = await readScreen(page)
+        const r = await rectOf(button(page, T.favorite))
+        const y = (r.top + r.bottom) / 2
+        const miss = { x: r.left - 10, y }
+        const fix = { x: r.left + 8, y }
+        const missAt = await describePoint(page, miss.x, miss.y)
+        await resetCounters(page)
+        await page.touchscreen.tap(miss.x, miss.y)
+        await page.touchscreen.tap(fix.x, fix.y)
+        await settleClicks(page)
+        const starred = await waitFor(page, () => document.querySelector('header button[aria-pressed="true"]') !== null, undefined, LIST_WAIT_MS).then(
+          () => true,
+          () => false,
+        )
+        const s = await readScreen(page)
+        expectMissedTap(
+          id,
+          '뷰어 제목 → 즐겨찾기',
+          missAt,
+          s,
+          T.favorite,
+          starred && headerPressed(s) === 'true' && findSong(s.raw, 'D')?.isFavorite === true && okSets(s).length === 1 && s.hash === before.hash,
+          `aria-pressed ${headerPressed(s)}, 저장값 D.isFavorite ${findSong(s.raw, 'D')?.isFavorite}, ${describeWrites(s)}, 주소 ${s.hash}${waitNote(starred)}`,
+        )
+      }),
+    '빗나간 탭 → 즐겨찾기',
+  )
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: QA_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await openNewFromList(page)
+        await fillForm(page, { title: '빗나간 탭 뒤 저장', lyrics: '빗나간 탭 뒤 저장 가사' })
+        const before = await readScreen(page)
+        const r = await rectOf(button(page, T.save))
+        const y = (r.top + r.bottom) / 2
+        const miss = { x: r.left - 10, y }
+        const fix = { x: r.left + 10, y }
+        const missAt = await describePoint(page, miss.x, miss.y)
+        await resetCounters(page)
+        await page.touchscreen.tap(miss.x, miss.y)
+        await page.touchscreen.tap(fix.x, fix.y)
+        await settleClicks(page)
+        const saved = await waitFor(
+          page,
+          () => location.hash.startsWith('#/song/') && document.querySelector('main[aria-label="가사"]') !== null,
+          undefined,
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        const s = await readScreen(page)
+        const added = songsOf(s.raw).filter((x) => !idsOf(before.raw).includes(x.id))
+        expectMissedTap(
+          id,
+          '신규 폼 헤더 빈 곳 → 저장',
+          missAt,
+          s,
+          T.save,
+          saved && added.length === 1 && added[0].title === '빗나간 탭 뒤 저장' && okSets(s).length === 1 && s.hash === songHash(added[0].id),
+          `새 곡 ${added.length}건, ${describeWrites(s)}, 화면 ${describeDestination(s)}${waitNote(saved)}`,
+        )
+      }),
+    '빗나간 탭 → 저장',
+  )
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: QA_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        const before = await readScreen(page)
+        await openNewFromList(page)
+        await fillForm(page, { title: '빗나간 탭 뒤 나가기', lyrics: '빗나간 탭 뒤 나가기 가사' })
+        await button(page, T.cancel).click()
+        await waitDialog(page, T.leaveConfirm)
+        const r = await rectOf(dialogButton(page, T.leave))
+        const x = (r.left + r.right) / 2
+        const miss = { x, y: r.top - 10 }
+        const fix = { x, y: r.top + 10 }
+        const missAt = await describePoint(page, miss.x, miss.y)
+        await resetCounters(page)
+        await page.touchscreen.tap(miss.x, miss.y)
+        await page.touchscreen.tap(fix.x, fix.y)
+        await settleClicks(page)
+        const left = await waitFor(
+          page,
+          () =>
+            document.querySelector('dialog[open]') === null &&
+            document.querySelector('form') === null &&
+            ['', '#', '#/'].includes(location.hash) &&
+            document.querySelector('a[data-song-id]') !== null,
+          undefined,
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        const s = await readScreen(page)
+        expectMissedTap(
+          id,
+          '이탈 대화상자 여백 → 나가기',
+          missAt,
+          s,
+          T.leave,
+          left && isListHash(s.hash) && !s.form && s.openDialogs === 0 && s.raw === before.raw && songTouches(s).length === 0,
+          `화면 ${describeDestination(s)}, 열린 대화상자 ${s.openDialogs}개, 저장 원문 그대로=${s.raw === before.raw}, ${describeWrites(s)}${waitNote(left)}`,
+        )
+      }),
+    '빗나간 탭 → 나가기',
+  )
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: QA_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        await openCard(page, 'D')
+        const before = await readScreen(page)
+        const r = await rectOf(button(page, T.edit))
+        const headerBottom = await page.evaluate(() => Math.round(document.querySelector('header').getBoundingClientRect().bottom))
+        const x = (r.left + r.right) / 2
+        // 헤더 바로 아래 가사 본문(빗나간 탭) → '곡 수정' 아래쪽(14px 위) → 수정 폼으로 바뀐 화면의 같은 자리('저장')
+        const p1 = { x, y: headerBottom + 3 }
+        const p2 = { x, y: r.bottom - 6 }
+        const p3 = { x: x + 6, y: p2.y - 6 }
+        const missAt = await describePoint(page, p1.x, p1.y)
+        await resetCounters(page)
+        await page.touchscreen.tap(p1.x, p1.y)
+        await page.touchscreen.tap(p2.x, p2.y)
+        // 세 번째 탭이 연속 click 간격 안에 들어가야 하므로 수정 폼이 그려지기를 짧게만 기다린다(판정 대기가 아니다)
+        await page
+          .waitForFunction(() => location.hash === '#/edit/D' && document.querySelector('form') !== null, undefined, { polling: 'raf', timeout: 250 })
+          .catch(() => {})
+        await page.touchscreen.tap(p3.x, p3.y)
+        await settleClicks(page, 3)
+        const s = await readScreen(page)
+        const thirdAt = s.form ? await describePoint(page, p3.x, p3.y) : null
+        const [c1, c2, c3] = s.clicks
+        const sequenced =
+          missAt.control === null &&
+          s.clicks.length >= 3 &&
+          c2.detail >= 2 &&
+          c2.name === T.edit &&
+          c3.detail >= 3 &&
+          c3.hash === editHash('D') &&
+          thirdAt?.control === T.save
+        const cond = s.hash === editHash('D') && s.form && s.openDialogs === 0 && songTouches(s).length === 0 && s.raw === before.raw
+        const text =
+          `[빗나간 탭 → 곡 수정 → 같은 자리 저장] 첫 탭 ${missAt.desc}(detail ${c1?.detail}) → '${T.edit}'(detail ${c2?.detail}) → 바뀐 화면 같은 자리 ` +
+          `${thirdAt ? thirdAt.desc : '(폼 없음)'}(detail ${c3?.detail}) → 화면 ${describeDestination(s)}(기대: 수정 폼 ${editHash('D')} 유지), ` +
+          `${describeWrites(s)}, D.updatedAt ${findSong(before.raw, 'D')?.updatedAt} → ${findSong(s.raw, 'D')?.updatedAt}, click 순서 ${describeClicks(s)}`
+        if (cond && !sequenced) {
+          blocked(id, `${text} → 세 탭이 빗나간 탭 → '${T.edit}' → '${T.save}'의 연속 click(detail 1·2·3)으로 전달되지 않아 시험하지 못함(미검증)`)
+        } else {
+          expectThat(id, cond, text)
+        }
+        if (!cond) await shot(page, 'P08-13-missed-tap-edit-save.png')
+      }),
+    '빗나간 탭 → 곡 수정 → 저장',
+  )
 
   // 6. 높이를 줄인 화면(가상 키보드 근사)에서 저장 버튼
   monitor.phase = 'P08-short'
@@ -3116,15 +4148,16 @@ async function scenarioP09(server) {
     // 검색
     await backToList(page)
     await typeQuery(page, '오프라인 수정')
+    const foundSettled = await waitListState(page, { ids: [song.id], query: '오프라인 수정' })
     s = await readScreen(page)
-    const found = sameArray(cardIds(s), [song.id])
+    const found = foundSettled && sameArray(cardIds(s), [song.id])
     await button(page, T.clearSearch).click()
-    await sleep(150)
+    const clearSettled = await waitListState(page, { count: 3, query: '' })
     const cleared = await readScreen(page)
     expectThat(
       id,
-      found && cleared.cards.length === 3 && songTouches(s).length === 0,
-      `[오프라인] 검색 '오프라인 수정' → ${fmt(cardIds(s))}(그 곡만) → X → 카드 ${cleared.cards.length}개`,
+      found && clearSettled && cleared.cards.length === 3 && songTouches(s).length === 0,
+      `[오프라인] 검색 '오프라인 수정' → ${fmt(cardIds(s))}(그 곡만)${waitNote(foundSettled)} → X → 카드 ${cleared.cards.length}개${waitNote(clearSettled)}`,
     )
 
     // 삭제 → 새로고침
@@ -3167,6 +4200,7 @@ async function scenarioP09(server) {
 
 function printSummary() {
   console.log('\n══════════ Phase 2 브라우저 검증 결과 ══════════')
+  if (interrupted) console.log(`\n※ ${interrupted} 신호로 중단됨: 신호를 받을 때 진행 중이던 항목과 그 뒤의 항목·집계(N)는 미검증으로 기록했다`)
   for (const check of checks.values()) {
     console.log(`\n[${statusOf(check)}] ${check.id}. ${check.name}`)
     for (const part of check.parts) {
@@ -3224,14 +4258,37 @@ function tallyMonitor() {
   info('N', `콘솔 경고 ${warnings.length}건${warnings.length ? `: ${warnings.slice(0, 3).map((e) => e.text).join(' | ')}` : ''}, 오프라인 probe 메시지 ${monitor.console.filter(probe).length}건(집계 제외)`)
 }
 
+/**
+ * 결과 JSON을 쓴다(E2E_RESULTS_JSON을 줬을 때). 동기 함수라 exit 처리기(강제 종료 경로)에서도 부를 수 있다.
+ * interrupted: 받은 중단 신호 이름, 끝까지 실행했으면 false
+ */
+function writeResults() {
+  resultsWritten = true
+  if (!RESULTS_JSON) return
+  const json = {
+    startedAt: (startedAt ?? new Date()).toISOString(),
+    finishedAt: new Date().toISOString(),
+    root: ROOT,
+    only: ONLY,
+    interrupted: interrupted ?? false,
+    checks: [...checks.values()].map((c) => ({ id: c.id, name: c.name, status: statusOf(c), parts: c.parts })),
+    screenshots,
+  }
+  mkdirSync(path.dirname(RESULTS_JSON), { recursive: true })
+  writeFileSync(RESULTS_JSON, `${JSON.stringify(json, null, 2)}\n`)
+  console.log(`결과 JSON: ${RESULTS_JSON}`)
+}
+
 async function main() {
-  const startedAt = new Date()
+  startedAt = new Date()
   const unknown = (ONLY ?? []).filter((x) => !ALL_SCENARIOS.includes(x))
   if (unknown.length > 0) {
     console.error(`알 수 없는 항목: ${unknown.join(', ')} (가능: ${ALL_SCENARIOS.join(', ')})`)
     process.exitCode = 2
     return
   }
+  // 이전 실행의 결과 JSON을 먼저 지운다. 이번 실행이 중간에 끝나도 지난 결과를 이번 결과로 읽는 일이 없게 한다
+  if (RESULTS_JSON) rmSync(RESULTS_JSON, { force: true })
   const run = (name) => ONLY === null || ONLY.includes(name)
   mkdirSync(SHOTS_DIR, { recursive: true })
   // 이전 실행의 스크린샷(이 스크립트가 만든 이름 형식)만 지운다
@@ -3262,15 +4319,25 @@ async function main() {
         built.files.includes('index.html') && built.files.includes('sw.js') && built.precacheEntries > 0,
         `Vite JS API 빌드 ${secs(built.ms)} → ${distDir}: 파일 ${built.files.length}개, precache 항목 ${built.precacheEntries}개, assets JS ${fmt(built.js)}`,
       )
+      // 빌드는 도중에 멈출 수 없어, 빌드 중에 받은 중단 신호는 빌드가 끝난 뒤 여기서 확인한다(서버를 띄우지 않는다)
+      if (interrupted) {
+        blocked('B', `중단(${interrupted})으로 정적 서버를 띄우지 않음(미검증)`)
+        return
+      }
       mainServer = await startStaticServer('main', distDir)
       monitor.origins.add(mainServer.origin)
       expectThat('B', await isPortOpen(mainServer.port), `정적 서버 ${mainServer.origin}(Node http, 제공 루트 = 임시 빌드)`)
     })
     if (!mainServer) {
-      for (const name of [...ALL_SCENARIOS, 'N']) blocked(name, '빌드·서버가 준비되지 않아 실행하지 못함')
+      const reason = interrupted ? `중단(${interrupted})으로 빌드·서버를 준비하지 못해 실행하지 않음(미검증)` : '빌드·서버가 준비되지 않아 실행하지 못함'
+      for (const name of [...ALL_SCENARIOS, 'N']) blocked(name, reason)
     } else {
-      browser = await playwright.chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
-      info('B', `헤드리스 Chromium ${browser.version()}, 컨텍스트마다 390x844 모바일·터치·deviceScaleFactor 1(P08 일부는 320x568·390x400)`)
+      if (!interrupted) {
+        browser = await playwright.chromium.launch({ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false })
+        // 띄우는 사이에 받은 중단 신호는 아직 없던 브라우저를 닫지 못했으므로 여기서 닫는다
+        if (interrupted) await browser.close().catch(() => {})
+        else info('B', `헤드리스 Chromium ${browser.version()}, 컨텍스트마다 390x844 모바일·터치·deviceScaleFactor 1(P08 일부는 320x568·390x400)`)
+      }
       const scenarios = {
         P01: () => scenarioP01(mainServer.origin),
         P02: () => scenarioP02(mainServer.origin),
@@ -3292,13 +4359,29 @@ async function main() {
           blocked(name, `--only 옵션으로 건너뜀`)
           continue
         }
+        if (interrupted) {
+          blocked(name, `중단(${interrupted})으로 실행하지 않음(미검증)`)
+          continue
+        }
         console.log(`\n▶ ${name}. ${checks.get(name).name}`)
         const started = Date.now()
+        currentScenario = name
         await guard(name, scenarios[name])
+        currentScenario = null
+        // 실행 중에 중단 신호를 받은 항목은 남은 단계를 확인하지 못했으므로, 그 전까지의 판정이 모두 통과여도 미검증으로 남긴다
+        if (interrupted) blocked(name, `실행 중 중단(${interrupted}) 신호를 받아 끝까지 확인하지 못함(미검증)`)
         info(name, `소요 ${secs(Date.now() - started)}`)
       }
       console.log('\n▶ 집계')
-      tallyMonitor()
+      if (interrupted) {
+        blocked(
+          'N',
+          `중단(${interrupted})으로 모든 단계를 마치지 못해 집계하지 않음(미검증). 중단 전까지 요청 ${monitor.requests.length}건, ` +
+            `콘솔 에러 ${monitor.console.filter((e) => e.type === 'error').length}건, 페이지 예외 ${monitor.pageErrors.length}건`,
+        )
+      } else {
+        tallyMonitor()
+      }
     }
 
     blocked('R', '이 환경에는 Android·iOS 실기기와 홈 화면 설치본이 없어 미검증(QA 판정표 4절의 최종 배포 전 이월 항목)')
@@ -3320,27 +4403,21 @@ async function main() {
 
   printSummary()
   const failed = [...checks.values()].filter((c) => statusOf(c) === '실패')
-  if (RESULTS_JSON) {
-    const json = {
-      startedAt: startedAt.toISOString(),
-      finishedAt: new Date().toISOString(),
-      root: ROOT,
-      only: ONLY,
-      checks: [...checks.values()].map((c) => ({ id: c.id, name: c.name, status: statusOf(c), parts: c.parts })),
-      screenshots,
-    }
-    mkdirSync(path.dirname(RESULTS_JSON), { recursive: true })
-    writeFileSync(RESULTS_JSON, `${JSON.stringify(json, null, 2)}\n`)
-    console.log(`결과 JSON: ${RESULTS_JSON}`)
+  writeResults()
+  const failedText = `실패 ${failed.length}개 (${failed.map((c) => c.id).join(', ')})`
+  if (interrupted) {
+    console.log(`\n결과: 중단(${interrupted}) — ${failed.length > 0 ? `${failedText}, ` : ''}진행 중이던 항목과 남은 항목은 미검증`)
+  } else {
+    console.log(failed.length === 0 ? '\n결과: 실패 항목 없음' : `\n결과: ${failedText}`)
   }
-  console.log(failed.length === 0 ? '\n결과: 실패 항목 없음' : `\n결과: 실패 ${failed.length}개 (${failed.map((c) => c.id).join(', ')})`)
-  process.exitCode = failed.length === 0 ? 0 : 1
+  // 종료 코드: 중단 130 > 실패 1 > 0
+  process.exitCode = interrupted ? 130 : failed.length === 0 ? 0 : 1
 }
 
 main()
   .catch((err) => {
     console.error(`검증 스크립트 오류: ${err?.stack ?? err}`)
-    process.exitCode = 1
+    process.exitCode = interrupted ? 130 : 1
   })
   .finally(() => {
     // 빌드 도구가 남긴 핸들 때문에 프로세스가 끝나지 않는 경우를 막는다(정상이면 이 타이머 전에 끝난다)

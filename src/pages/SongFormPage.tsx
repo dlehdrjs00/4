@@ -128,13 +128,15 @@ interface SaveFailure {
 // - 글자 크기 16px(text-base): iOS Safari는 16px보다 작은 입력 요소에 포커스하면 화면을 확대한다.
 // - scroll-mt: 오류 필드로 포커스를 옮길 때 고정(sticky) 헤더 아래로 숨지 않게, 레이블까지 보이도록 여유를 둔다.
 // - 포커스 링 색(outline-app-focus)은 평소에도 지정한다(이유는 SongCard 주석 참고).
+// - 경계 ring-white/40: 페이지 배경(#0F0F12) 대비 약 3.8:1, 입력칸 바탕(#1A1A21) 대비 약 3.4:1로 컨트롤 경계 기준 3:1을 넘긴다
+//   (검색창·'즐겨찾기만 보기'와 같은 값). 오류 링(aria-invalid:ring-red-400)은 평소·마우스를 올렸을 때의 링보다 우선한다.
 const INPUT_CLASS =
-  'block min-h-12 w-full min-w-0 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 text-base text-app-fg ring-1 ring-white/10 transition-colors hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
+  'block min-h-12 w-full min-w-0 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 text-base text-app-fg ring-1 ring-white/40 transition-colors hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
 
 // 가사: 뷰어와 같은 줄바꿈 규칙(lyrics-text)으로 보여 준다. 내용에 맞춰 높이가 늘어나(field-sizing: content,
 // 지원하지 않는 브라우저는 고정 높이 + 안쪽 스크롤) 긴 가사도 페이지 스크롤 하나로 훑어볼 수 있다
 const TEXTAREA_CLASS =
-  'lyrics-text block min-h-72 w-full min-w-0 resize-y scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 py-3 text-base leading-relaxed text-app-fg ring-1 ring-white/10 transition-colors field-sizing-content hover:ring-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
+  'lyrics-text block min-h-72 w-full min-w-0 resize-y scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 py-3 text-base leading-relaxed text-app-fg ring-1 ring-white/40 transition-colors field-sizing-content hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
 
 interface SongFormEditorProps {
   pageTitle: string
@@ -209,14 +211,24 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
       setFailure(null)
     })
     // 둘 다 비었으면 둘 다 표시하고 위쪽(제목)으로 포커스를 옮긴다. 저장 버튼은 비활성화하지 않는다(이유를 숨기지 않는다)
-    const firstInvalid =
-      nextErrors.title !== undefined
-        ? titleRef.current
-        : nextErrors.lyrics !== undefined
-          ? lyricsRef.current
-          : null
+    const firstInvalid: keyof SongFormErrors | null =
+      nextErrors.title !== undefined ? 'title' : nextErrors.lyrics !== undefined ? 'lyrics' : null
     if (firstInvalid !== null) {
-      firstInvalid.focus()
+      const control = firstInvalid === 'title' ? titleRef.current : lyricsRef.current
+      control?.focus()
+      // 포커스는 입력 위치(가사 칸이면 맨 위)만 보이게 스크롤한다. 큰 가사 칸(최소 288px)은 위쪽이 보이면 스크롤하지 않아
+      // 칸 아래의 오류 문구가 작은 화면에서 화면 밖에 남는다. 이유를 읽을 수 있게 문구까지 보이게 한다
+      document.getElementById(errorId(firstInvalid))?.scrollIntoView({ block: 'nearest' })
+      return
+    }
+
+    // 수정 폼에서 바꾼 것이 없으면(이탈 확인과 같은 변경 판정) 쓰지 않는다. 저장하면 내용은 같은데 수정 시각만 바뀌어
+    // 목록 순서가 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복) 들어오면 열린 폼의
+    // 제목 입력에서 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다(다시 제출해도 무시)
+    if (route.name === 'edit' && !isFormDirty(initial, values)) {
+      savingRef.current = true
+      disarm()
+      finishEditSave(route.songId)
       return
     }
 

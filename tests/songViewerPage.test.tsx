@@ -692,9 +692,36 @@ describe('삭제', () => {
     expect(write).not.toHaveBeenCalled()
     expect(backSpy).not.toHaveBeenCalled()
     expect(rawSongs()).toBe(broken)
+    expect(alerts()).toHaveLength(1)
     expect(alerts()[0]?.textContent).toContain('곡을 삭제하지 못했어요')
     expect(alerts()[0]?.textContent).toContain('저장된 곡 데이터가 손상돼 변경 내용을 저장하지 않았어요.')
+    expect(alerts()[0]?.textContent).toContain('곡은 삭제되지 않았어요. 원본 데이터는 지우지 않고 그대로 보존하고 있어요.')
     expect(window.location.hash).toBe(songHash('A'))
+  })
+
+  it('뷰어를 연 뒤 저장소 접근이 막히면 지우지 않고 접근 불가 안내(사생활 보호 모드 확인), 저장값 그대로', async () => {
+    const before = seed([SONG_A, SONG_B])
+    await openFromList('A')
+    const backSpy = vi.spyOn(window.history, 'back')
+    blockLocalStorage()
+
+    await confirmDelete()
+
+    expect(backSpy).not.toHaveBeenCalled()
+    expect(openDialog()).toBeNull()
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('곡을 삭제하지 못했어요')
+    expect(shown[0].textContent).toContain('이 브라우저에서는 저장소를 사용할 수 없어요.')
+    expect(shown[0].textContent).toContain(
+      '곡은 삭제되지 않았어요. 사생활 보호 모드이거나 사이트 데이터 저장이 차단돼 있는지 확인해 주세요.',
+    )
+    expect(window.location.hash).toBe(songHash('A'))
+    expect(headerItems()[1]).toBe('h1:유리별')
+
+    // 접근이 다시 되면 저장값은 그대로다
+    if (originalLocalStorage) Object.defineProperty(window, 'localStorage', originalLocalStorage)
+    expect(rawSongs()).toBe(before)
   })
 
   it('이미 다른 곳에서 지운 곡이면 not-found 안내, 다른 곡은 그대로', async () => {

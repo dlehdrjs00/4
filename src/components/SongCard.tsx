@@ -1,6 +1,7 @@
 import type { MouseEvent } from 'react'
 import { Star } from 'lucide-react'
 import type { Song } from '../types/song.ts'
+import { isBlank } from '../lib/text.ts'
 import { songHash } from '../router.ts'
 import NumberBadge from './NumberBadge.tsx'
 
@@ -32,13 +33,19 @@ const STAR_BUTTON_CLASS =
  * 링크 밖에 있으므로 별의 터치·Enter·Space는 링크를 누르지 않는다.
  *
  * 링크: 카드 전체(별 자리 포함)가 눌림 영역이고 Tab으로 이동해 Enter로 연다. 제목과, 값이 있는 가수·노래방 번호를 보인다.
- * 별 버튼: 이름 '<곡 제목> 즐겨찾기', aria-pressed로 켜짐·꺼짐을 알린다. 채운 별/빈 별로 모양도 달라 색에만 기대지 않는다.
+ * 별 버튼: 이름 '<곡 제목>, <가수> 즐겨찾기'(가수가 없으면 '<곡 제목> 즐겨찾기'), aria-pressed로 켜짐·꺼짐을 알린다.
+ * 제목이 같은 곡(커버곡 등)도 화면 읽기 프로그램의 버튼 목록에서 서로 구분되게 가수를 넣는다.
+ * 채운 별/빈 별로 모양도 달라 색에만 기대지 않는다.
  */
 export default function SongCard({ song, onOpen, onToggleFavorite }: SongCardProps) {
   // 저장소는 제목이 비어 있는(공백·보이지 않는 문자뿐) 곡을 손상으로 보고 목록에 내보내지 않으므로 제목은 항상 있다.
   // 양끝 공백은 화면에서 어차피 보이지 않으므로 별 버튼 이름을 만들 때 깔끔하게 지운다
   const title = song.title.trim()
   const artist = song.artist.trim()
+  // 가수가 있는지는 저장소·곡 폼과 같은 isBlank 기준으로 본다(공백·보이지 않는 문자뿐이면 없음).
+  // 카드에 보이는 가수와 별 버튼 이름이 같은 기준을 써서, 보이지 않는 가수가 이름에만 들어가는 일이 없게 한다
+  const hasArtist = !isBlank(song.artist)
+  const starLabel = hasArtist ? `${title}, ${artist} 즐겨찾기` : `${title} 즐겨찾기`
   const tjNumber = song.tjNumber?.trim() ?? ''
   const kyNumber = song.kyNumber?.trim() ?? ''
 
@@ -64,7 +71,7 @@ export default function SongCard({ song, onOpen, onToggleFavorite }: SongCardPro
       <a href={songHash(song.id)} data-song-id={song.id} onClick={handleOpen} className={LINK_CLASS}>
         {/* break-keep: 한국어 제목이 어절 중간에서 끊기지 않게 한다. wrap-anywhere: 공백 없는 긴 제목(일본어 등)은 어디서든 줄바꿈 */}
         <span className="block text-lg leading-snug font-semibold break-keep wrap-anywhere">{title}</span>
-        {artist !== '' && (
+        {hasArtist && (
           <span className="mt-1 block text-sm text-zinc-400 break-keep wrap-anywhere">{artist}</span>
         )}
         {(tjNumber !== '' || kyNumber !== '') && (
@@ -76,7 +83,7 @@ export default function SongCard({ song, onOpen, onToggleFavorite }: SongCardPro
       </a>
       <button
         type="button"
-        aria-label={`${title} 즐겨찾기`}
+        aria-label={starLabel}
         aria-pressed={song.isFavorite}
         // 목록 화면이 별을 누른 뒤 포커스를 이어 줄 버튼을 찾는 데 쓴다(카드 링크의 data-song-id와 이름을 달리해 섞이지 않게 한다)
         data-favorite-for={song.id}

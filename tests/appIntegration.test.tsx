@@ -4,9 +4,12 @@
  * 1) 연속 click 가드(src/useGhostClickGuard.ts)
  *    화면을 바꾸거나 목록을 다시 정렬하는 버튼을 빠르게 두 번 누르면(더블클릭·빠른 두 번 탭) 브라우저는 두 번째 click에
  *    연속 횟수 detail 2를 붙여 같은 자리에 보낸다. 그 자리에 첫 click과 다른 요소가 와 있으면 그 click은 버린다.
+ *    첫 탭이 버튼·링크를 빗나가(제목·입력칸·대화상자 여백) 바로 고쳐 누른 버튼은 전달하고, 그 버튼을 연속의 시작으로 삼는다.
  *    jsdom에는 화면 배치(좌표로 요소 찾기)가 없으므로 '같은 자리에 온 요소'에 detail 2 click을 직접 보낸다.
  *    실제 자리 겹침(폼 '저장' ↔ 뷰어 '곡 삭제' 등)과 터치 탭은 scripts/verify-phase2.mjs(Chromium)가 확인한다.
- * 2) 목록 복귀 포커스(src/pages/SongListPage.tsx)
+ * 2) 바꾼 것 없는 수정 저장(src/pages/SongFormPage.tsx)
+ *    키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더 들어와 열린 수정 폼이 그대로 제출되어도 쓰지 않는다(목록 순서 유지).
+ * 3) 목록 복귀 포커스(src/pages/SongListPage.tsx)
  *    돌아온 곡의 카드가 없으면(삭제·필터 조건에서 빠짐) 포커스를 body에 남기지 않고 이어서 조작할 곳으로 옮긴다.
  *
  * 고정 데이터는 이 테스트 안에서만 쓴다(앱 코드에는 테스트용 훅이 없다). jsdom에 없는 <dialog>.showModal·close와
@@ -153,6 +156,30 @@ function viewerTitle(): string | null {
   return scope().querySelector('main[aria-label="가사"]') !== null
     ? (scope().querySelector('header h1')?.textContent ?? null)
     : null
+}
+
+/** 뷰어 헤더의 곡 제목(h1). 버튼·링크가 아닌 곳이라 빗나간 탭의 대상으로 쓴다 */
+function viewerHeading(): HTMLElement {
+  const heading = scope().querySelector<HTMLElement>('header h1')
+  if (!heading || viewerTitle() === null) throw new Error('뷰어 제목 없음')
+  return heading
+}
+
+function searchInput(): HTMLInputElement {
+  const search = scope().querySelector<HTMLInputElement>('input[type="search"]')
+  if (!search) throw new Error('검색 입력 없음')
+  return search
+}
+
+/** 검색창에 실제 입력처럼 검색어를 넣는다(React가 보는 input 이벤트) */
+async function typeQuery(query: string): Promise<void> {
+  const search = searchInput()
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  if (!setter) throw new Error('value setter 없음')
+  await act(async () => {
+    setter.call(search, query)
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+  })
 }
 
 /**
@@ -323,10 +350,123 @@ describe('연속 click(더블클릭·빠른 두 번 탭): 두 번째 click이 �
     await press(button('곡 삭제'), 0)
     expect(openDialog()?.textContent).toContain('이 곡을 삭제할까요?')
   })
+
+  // 빗나간 첫 탭(버튼·링크가 아닌 곳) 바로 뒤에 고쳐 누른 버튼 탭은 브라우저가 detail 2를 붙여도 사용자가 의도한 입력이다
+  it('빗나간 첫 click(뷰어 제목) 바로 뒤 고쳐 누른 즐겨찾기 click(detail 2)은 전달한다', async () => {
+    await mountApp(QA_SONGS)
+    await press(card('D'), 1)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(viewerHeading(), 1)
+
+    const fix = await press(button('즐겨찾기'), 2)
+    expect(fix.defaultPrevented).toBe(false)
+    expect(button('즐겨찾기').getAttribute('aria-pressed')).toBe('true')
+    expect(songWrites(setItem)).toBe(1)
+    expect(stored('D')?.isFavorite).toBe(true)
+  })
+
+  it('빗나간 첫 click 뒤 고쳐 누른 곡 수정(detail 2) 다음의 연속 click(detail 3)은 수정 폼 저장을 누르지 않는다', async () => {
+    await mountApp(QA_SONGS)
+    await press(card('A'), 1)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(viewerHeading(), 1)
+    const fix = await press(button('곡 수정'), 2)
+    expect(fix.defaultPrevented).toBe(false)
+    expect(window.location.hash).toBe('#/edit/A')
+
+    // 고쳐 누른 '곡 수정'이 이 연속의 시작이 되므로, 바뀐 화면의 같은 자리에 온 '저장'은 버린다
+    const ghost = await press(button('저장'), 3)
+    await settle()
+    expect(ghost.defaultPrevented).toBe(true)
+    expect(songWrites(setItem)).toBe(0)
+    expect(stored('A')).toEqual(SONG_A)
+    expect(window.location.hash).toBe('#/edit/A')
+    expect(scope().querySelector('form')).not.toBeNull()
+  })
+
+  it('빗나간 첫 click(검색 입력) 바로 뒤 고쳐 누른 검색어 지우기(detail 2)는 전달한다', async () => {
+    await mountApp(QA_SONGS)
+    const search = searchInput()
+    await typeQuery('별')
+    expect(cardIds()).toEqual(['C', 'A'])
+
+    await press(search, 1)
+    const fix = await press(button('검색어 지우기'), 2)
+    expect(fix.defaultPrevented).toBe(false)
+    expect(searchInput().value).toBe('')
+    expect(cardIds()).toEqual(['C', 'A', 'B', 'D'])
+  })
+
+  it('빗나간 첫 click(이탈 확인 대화상자 여백) 바로 뒤 고쳐 누른 나가기(detail 2)는 전달한다(쓰기 0회)', async () => {
+    await mountApp(QA_SONGS)
+    const before = localStorage.getItem(SONGS_KEY)
+    await press(button('곡 추가'), 1)
+    await type('곡 제목', '쓰다 만 곡')
+    await press(button('취소'), 1)
+    const dialog = openDialog()
+    if (!dialog) throw new Error('이탈 확인 대화상자 없음')
+
+    await press(dialog, 1)
+    const fix = await press(button('나가기'), 2)
+    await settle()
+    expect(fix.defaultPrevented).toBe(false)
+    expect(openDialog()).toBeNull()
+    expect(isList()).toBe(true)
+    expect(localStorage.getItem(SONGS_KEY)).toBe(before)
+  })
 })
 
 // ---------------------------------------------------------------------------
-// 2) 목록 복귀 포커스
+// 2) 바꾼 것 없는 수정 저장
+// ---------------------------------------------------------------------------
+
+describe('수정 폼: 바꾼 것 없이 저장하면 쓰지 않고 원래 뷰어로 돌아간다', () => {
+  // 키보드로 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복) 들어오면, 열린 수정 폼의 제목 입력에서
+  // 암묵적 제출이 되어 '저장' click(detail 0)이 생긴다. 키보드 click은 연속 click 가드가 막지 않는다
+  it('곡 수정(detail 0) 직후 저장(detail 0): 쓰기 0회, 저장값 그대로, 원래 뷰어, 목록 순서 그대로', async () => {
+    await mountApp(QA_SONGS)
+    await press(card('D'), 1)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('곡 수정'), 0)
+    expect(window.location.hash).toBe('#/edit/D')
+
+    await press(button('저장'), 0)
+    await settle()
+    expect(songWrites(setItem)).toBe(0)
+    expect(stored('D')).toEqual(SONG_D)
+    expect(window.location.hash).toBe('#/song/D')
+    expect(viewerTitle()).toBe('새벽길')
+
+    await press(button('목록으로 돌아가기'), 0)
+    await settle()
+    expect(cardIds()).toEqual(['C', 'A', 'B', 'D'])
+  })
+
+  it('대조: 값을 바꾼 수정 저장은 한 번 쓰고 수정 시각을 올린다(ID·생성 시각·별 유지, 목록 순서 반영)', async () => {
+    await mountApp(QA_SONGS)
+    await press(card('D'), 1)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('곡 수정'), 0)
+    await type('곡 제목', '새벽길 (수정)')
+
+    await press(button('저장'), 0)
+    await settle()
+    expect(songWrites(setItem)).toBe(1)
+    const saved = stored('D')
+    expect(saved).toMatchObject({ id: 'D', title: '새벽길 (수정)', createdAt: SONG_D.createdAt, isFavorite: false })
+    expect(saved?.updatedAt).toBeGreaterThan(SONG_D.updatedAt)
+    expect(window.location.hash).toBe('#/song/D')
+    expect(viewerTitle()).toBe('새벽길 (수정)')
+
+    // 비즐겨찾기 그룹에서 가장 최근에 바뀐 곡이 된다
+    await press(button('목록으로 돌아가기'), 0)
+    await settle()
+    expect(cardIds()).toEqual(['C', 'A', 'D', 'B'])
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 3) 목록 복귀 포커스
 // ---------------------------------------------------------------------------
 
 describe('목록 복귀 포커스: 돌아온 곡의 카드가 없으면 body에 남기지 않는다', () => {

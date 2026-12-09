@@ -1,40 +1,11 @@
 import type { MouseEvent } from 'react'
 import { X } from 'lucide-react'
 import type { StorageErrorCode } from '../types/song.ts'
+import { SONG_ACTION_FAILURE_TITLE, songActionFailureDetail } from '../lib/songActionFailureText.ts'
+import type { SongAction } from '../lib/songActionFailureText.ts'
 
 /** 뷰어 헤더에서 저장소에 쓰는 동작 */
-export type ViewerAction = 'favorite' | 'delete'
-
-const TITLE: Record<ViewerAction, string> = {
-  favorite: '즐겨찾기를 바꾸지 못했어요',
-  delete: '곡을 삭제하지 못했어요',
-}
-
-/**
- * 저장소 안내(message) 뒤에 덧붙이는 맥락. 화면에서 무엇이 그대로인지와 다시 시도해 볼 만한지를 알린다.
- * 즐겨찾기의 write-failed·not-found 문구는 목록의 별 실패 안내와 같다(같은 실패가 화면마다 다르게 설명되지 않게).
- * 손상·접근 불가에는 불러오기 문제 안내(LoadProblemNotice)와 같은 말로 원본 보존 사실·확인할 점을 덧붙인다.
- * invalid-input은 toggleFavorite·deleteSong이 돌려주지 않지만 오류 코드 전체를 다루도록 둔다.
- */
-const NEXT_STEP: Record<ViewerAction, Record<StorageErrorCode, string>> = {
-  favorite: {
-    'write-failed': '별 표시는 바뀌지 않았어요. 다시 시도해 주세요.',
-    'not-found': '다른 탭이나 창에서 삭제되었을 수 있어요. 별 표시는 바뀌지 않았어요.',
-    corrupted: '별 표시는 바뀌지 않았어요. 원본 데이터는 지우지 않고 그대로 보존하고 있어요.',
-    unavailable:
-      '별 표시는 바뀌지 않았어요. 사생활 보호 모드이거나 사이트 데이터 저장이 차단돼 있는지 확인해 주세요.',
-    'invalid-input': '별 표시는 바뀌지 않았어요.',
-  },
-  delete: {
-    'write-failed': '곡은 삭제되지 않았어요. 다시 시도해 주세요.',
-    // 저장소에 이 곡이 이미 없다(다른 탭에서 삭제 등). 화면에 남은 곡은 열 때 읽은 내용이다
-    'not-found': '다른 탭이나 창에서 이미 삭제되었을 수 있어요. 목록으로 돌아가 확인해 주세요.',
-    corrupted: '곡은 삭제되지 않았어요. 원본 데이터는 지우지 않고 그대로 보존하고 있어요.',
-    unavailable:
-      '곡은 삭제되지 않았어요. 사생활 보호 모드이거나 사이트 데이터 저장이 차단돼 있는지 확인해 주세요.',
-    'invalid-input': '곡은 삭제되지 않았어요.',
-  },
-}
+export type ViewerAction = SongAction
 
 interface ViewerActionFailureNoticeProps {
   /** 알림 내용 요소의 id. 실패한 동작의 헤더 버튼이 aria-describedby로 가리킨다 */
@@ -69,10 +40,9 @@ export default function ViewerActionFailureNotice({
         <div className="flex items-start gap-1 rounded-2xl border border-red-300/30 bg-red-400/10 py-2 pr-1 pl-4">
           {/* 알림 내용만 role="alert"로 읽히게 닫기 버튼은 밖에 둔다 */}
           <div id={id} role="alert" className="min-w-0 flex-1 py-1.5 break-keep wrap-anywhere">
-            <p className="font-semibold text-red-100">{TITLE[action]}</p>
-            <p className="mt-1 text-sm leading-relaxed text-red-100/80">
-              {message} {NEXT_STEP[action][error]}
-            </p>
+            {/* 제목·본문 문구는 목록 별 실패 안내와 같은 원천(songActionFailureText)에서 가져온다 */}
+            <p className="font-semibold text-red-100">{SONG_ACTION_FAILURE_TITLE[action]}</p>
+            <p className="mt-1 text-sm leading-relaxed text-red-100/80">{songActionFailureDetail(action, error, message)}</p>
           </div>
           <button
             type="button"

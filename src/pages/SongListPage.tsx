@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent } from 'react'
+import type { MouseEvent, RefObject } from 'react'
 import { ListMusic, Plus, SearchX, Star, X } from 'lucide-react'
 import { getSongLoadStatus, getSongs, toggleFavorite } from '../storage/songStorage.ts'
-import type { StorageErrorCode } from '../types/song.ts'
 import { openNewSong, openSongFromList } from '../router.ts'
 import { APP_NAME, useDocumentTitle } from '../documentTitle.ts'
 import { focusAfterNavigation } from '../focusAfterNavigation.ts'
 import { EMPTY_FILTER, filterAndSortSongs, isFilterActive } from '../lib/songFilter.ts'
 import type { SongFilter } from '../lib/songFilter.ts'
+import { SONG_ACTION_FAILURE_TITLE, songActionFailureDetail } from '../lib/songActionFailureText.ts'
 import SongCard from '../components/SongCard.tsx'
 import SearchBar from '../components/SearchBar.tsx'
 import LoadProblemNotice from '../components/LoadProblemNotice.tsx'
@@ -29,6 +29,7 @@ interface ToggleFailure {
    */
   seq: number
   songId: string
+  /** 안내 본문. 뷰어 즐겨찾기 실패 안내와 같은 문구(songActionFailureDetail)다 */
   detail: string
   /** 키보드로 누른 별이면 true: 안내가 화면 밖에 있으면 보이게 스크롤한다(ToggleFailureNotice 참고) */
   reveal: boolean
@@ -46,21 +47,6 @@ interface ToggleFailure {
 type FocusRequest =
   | { target: 'star'; songId: string; reveal: boolean }
   | { target: 'first-card' | 'reset-filter'; reveal: boolean }
-
-/**
- * 별 저장 실패 안내 문구. 저장소의 한국어 메시지를 그대로 쓰고, 화면이 바뀌지 않았다는 사실과
- * 다시 시도해 볼 만한지를 덧붙인다.
- */
-function toggleFailureDetail(error: StorageErrorCode, message: string): string {
-  switch (error) {
-    case 'write-failed':
-      return `${message} 별 표시는 바뀌지 않았어요. 다시 시도해 주세요.`
-    case 'not-found':
-      return `${message} 다른 탭이나 창에서 삭제되었을 수 있어요. 별 표시는 바뀌지 않았어요.`
-    default:
-      return `${message} 별 표시는 바뀌지 않았어요.`
-  }
-}
 
 /** container 안에서 이 곡의 별 버튼. ID에 어떤 문자가 있어도 되도록 선택자에 넣지 않고 값을 비교한다 */
 function findStarButton(container: HTMLElement | null, songId: string): HTMLButtonElement | null {
@@ -90,13 +76,22 @@ function isKeyboardClick(event: MouseEvent<HTMLElement>): boolean {
   return event.detail === 0
 }
 
+/** element가 화면에서 cover(고정된 버튼 등)와 겹쳐 일부가 가려지는지. 변만 맞닿거나 크기가 0이면 겹치지 않은 것으로 본다 */
+function isCoveredBy(element: HTMLElement, cover: HTMLElement | null): boolean {
+  if (cover === null) return false
+  const a = element.getBoundingClientRect()
+  const b = cover.getBoundingClientRect()
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+}
+
 // '즐겨찾기만 보기' 토글. 켜지면 별과 같은 노란색으로 칠하고 별을 채워, 색과 모양으로 함께 상태를 보인다.
+// 경계 링은 페이지 배경 대비 3:1 이상이 되게 둔다(꺼짐 ring-white/40 약 3.8:1, 켜짐 ring-amber-300/50 약 4.0:1).
 // 포커스 링 색(outline-app-focus)은 평소에도 지정한다(이유는 SongCard 주석 참고).
 // list-scroll-margin(index.css): 키보드로 포커스할 때 위쪽 고정 검색창 밑으로 들어가지 않게 한다.
 // Tailwind가 소스에서 클래스 이름을 찾을 수 있게 클래스는 문자열로 온전히 적는다
 const FAVORITES_TOGGLE_CLASS = {
-  on: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300/15 px-4 text-sm font-semibold text-amber-100 ring-1 ring-amber-300/40 transition-colors hover:bg-amber-300/20 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-amber-300/25',
-  off: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-app-surface px-4 text-sm font-semibold text-zinc-300 ring-1 ring-white/10 transition-colors hover:bg-app-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-app-surface-active',
+  on: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300/15 px-4 text-sm font-semibold text-amber-100 ring-1 ring-amber-300/50 transition-colors hover:bg-amber-300/20 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-amber-300/25',
+  off: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-app-surface px-4 text-sm font-semibold text-zinc-300 ring-1 ring-white/40 transition-colors hover:bg-app-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-app-surface-active',
 }
 
 /** 곡 목록 화면: 검색, 즐겨찾기만 보기, 곡 카드(뷰어 링크 + 별), 빈 상태, 곡 추가 */
@@ -116,6 +111,8 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
   const mainRef = useRef<HTMLElement>(null)
   const resetFilterRef = useRef<HTMLButtonElement>(null)
   const firstSongButtonRef = useRef<HTMLButtonElement>(null)
+  const listHeadRef = useRef<HTMLDivElement>(null)
+  const addSongButtonRef = useRef<HTMLButtonElement>(null)
 
   useDocumentTitle()
 
@@ -141,7 +138,9 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
 
   useEffect(() => {
     // 곡이 하나도 없으면 검색창을 보이지 않으므로, 남아 있던 검색어·즐겨찾기만 보기(예: 검색 중 마지막 곡 삭제)를 비운다.
-    // 그대로 두면 다음에 곡을 추가하고 돌아왔을 때 보이지 않던 조건이 새 곡을 가려 '일치하는 곡이 없습니다'가 된다
+    // 그대로 두면 다음에 곡을 추가하고 돌아왔을 때 보이지 않던 조건이 새 곡을 가려 '일치하는 곡이 없습니다'가 된다.
+    // 화면을 오가도 검색어·필터를 유지하는 규칙(지시서 2절)의 유일한 예외다. 곡이 남아 있으면(결과 0건 포함) 그대로 둔다
+    // (tests/songListPage.test.tsx가 두 경우를 함께 고정한다)
     if (hasNoSongs && (filter.query !== '' || filter.favoritesOnly)) onFilterChange(EMPTY_FILTER)
   }, [hasNoSongs, filter, onFilterChange])
 
@@ -176,7 +175,7 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
       setToggleFailure({
         seq: failureSeqRef.current,
         songId,
-        detail: toggleFailureDetail(result.error, result.message),
+        detail: songActionFailureDetail('favorite', result.error, result.message),
         reveal,
       })
       return
@@ -208,8 +207,32 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
     focusRequestRef.current = { target: 'star', songId, reveal: isKeyboardClick(event) }
   }
 
+  /**
+   * 목록 머리(즐겨찾기만 보기·결과 수 줄)가 위쪽 고정 검색창 밑으로 올라가 있으면 검색창 바로 아래로 올린다.
+   * 사용자가 검색어·즐겨찾기만 보기를 바꾼 처리기에서만 부른다(목록 복귀 때의 카드 포커스·스크롤 복원과 섞지 않는다).
+   *
+   * 왜 필요한가: 목록을 내린 채 고정 검색창에 입력하면 결과가 줄어 문서가 짧아지고, 브라우저가 스크롤을 새 끝으로
+   * 잘라 앞쪽 결과(즐겨찾기 먼저인 정렬상 가장 찾을 법한 곡)와 결과 수가 검색창 위로 숨는다.
+   * 처리기 안이라 다시 그리기 전 화면을 잰다. 목록 머리는 결과 목록보다 위에 있어 문서 안 위치가 결과 수와 무관하고,
+   * 결과가 줄어 브라우저가 스크롤을 잘라도 머리는 아래로만 움직이므로 미리 올려도 다시 그린 뒤 머리가 가려지지 않는다.
+   * 가려져 있을 때만 움직이고(머리가 보이면 그대로) 입력창 포커스는 건드리지 않는다.
+   * 멈추는 위치는 머리의 scroll-margin-top(= 고정 검색창 높이)이다.
+   */
+  function revealListHead() {
+    const head = listHeadRef.current
+    if (head === null) return
+    const marginTop = parseFloat(getComputedStyle(head).scrollMarginTop) || 0
+    if (head.getBoundingClientRect().top < marginTop) head.scrollIntoView({ block: 'start' })
+  }
+
+  function handleQueryChange(query: string) {
+    onFilterChange({ ...filter, query })
+    revealListHead()
+  }
+
   function handleToggleFavoritesOnly() {
     onFilterChange({ ...filter, favoritesOnly: !filter.favoritesOnly })
+    revealListHead()
   }
 
   function handleResetFilter(event: MouseEvent<HTMLButtonElement>) {
@@ -263,13 +286,20 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
               검색창은 스크롤해도 위에 붙어 있다(sticky). 아래로 지나가는 카드가 비치지 않게 배경을 칠하고,
               main의 좌우 여백(px-4)까지 배경이 닿도록 -mx-4 px-4로 넓힌다.
               위쪽 안전 영역(노치)만큼 띄워 붙었을 때도 입력창이 가리지 않게 한다. 높이는 4rem + 위쪽 안전 영역이다
-              (index.css의 list-scroll-margin 위쪽 여백과 맞춘다).
+              (index.css의 list-scroll-margin 위쪽 여백, 아래 목록 머리의 scroll-mt와 맞춘다).
             */}
             <div className="sticky top-0 z-10 -mx-4 bg-app-bg px-4 pt-[calc(env(safe-area-inset-top,0px)_+_0.5rem)] pb-2">
-              <SearchBar query={filter.query} onQueryChange={(query) => onFilterChange({ ...filter, query })} />
+              <SearchBar query={filter.query} onQueryChange={handleQueryChange} />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1 pb-3">
+            {/*
+              목록 머리. scroll-mt(= 고정 검색창 높이): 검색어·즐겨찾기만 보기를 바꿨을 때 이 줄을 검색창 바로 아래로
+              올리는 위치(revealListHead). list-scroll-margin(1rem 더 띄움)을 쓰면 위 제목 글자 아랫부분이 검색창 위로 비친다
+            */}
+            <div
+              ref={listHeadRef}
+              className="flex scroll-mt-[calc(env(safe-area-inset-top,0px)_+_4rem)] flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1 pb-3"
+            >
               <button
                 type="button"
                 aria-pressed={filter.favoritesOnly}
@@ -296,6 +326,7 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
                         key={toggleFailure.seq}
                         detail={toggleFailure.detail}
                         reveal={toggleFailure.reveal}
+                        addSongButtonRef={addSongButtonRef}
                         onDismiss={(event) => handleDismissFailure(song.id, event)}
                       />
                     )}
@@ -324,6 +355,7 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
             */}
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto flex w-full max-w-md justify-end px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_1rem)]">
               <button
+                ref={addSongButtonRef}
                 type="button"
                 onClick={openNewSong}
                 className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-app-focus pr-6 pl-5 text-base font-semibold text-zinc-950 shadow-lg shadow-black/50 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-sky-400"
@@ -342,6 +374,8 @@ interface ToggleFailureNoticeProps {
   detail: string
   /** 키보드로 누른 별이면 true. 안내가 화면 밖에 있으면 보이게 스크롤한다 */
   reveal: boolean
+  /** 오른쪽 아래에 고정된 '곡 추가' 버튼. 터치·마우스로 실패했을 때 안내가 이 버튼에 가려지는지 본다 */
+  addSongButtonRef: RefObject<HTMLButtonElement | null>
   onDismiss: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -352,13 +386,20 @@ interface ToggleFailureNoticeProps {
  * 다시 누르려던 별 자리에 다른 카드가 온다. 카드 아래에 넣으면 누른 별은 제자리에 있어 같은 자리를 다시 눌러 재시도할 수 있다.
  * 같은 이유로 터치·마우스로 눌렀을 때는 스크롤하지 않는다. 스크롤하면 손가락·포인터 밑으로 안내의 닫기 버튼이
  * 들어와, 재시도하려던 누름이 닫기가 된다. 키보드로 눌렀을 때만(reveal) 안내가 보이게 가장 가까운 쪽으로 조금 스크롤한다.
+ * 예외: 끝까지 내린 목록의 마지막 카드처럼 안내가 화면 맨 아래에 생겨 고정 '곡 추가' 버튼과 겹치면, 본문 끝과 닫기 버튼이
+ * 그 버튼에 가려 읽을 수 없고 닫으려던 누름이 곡 추가가 된다. 이때만 터치·마우스여도 같은 방식으로 스크롤해 안내를
+ * 버튼 위로 올린다(list-scroll-margin의 아래 여백이 버튼 영역보다 1rem 크다). 별도 함께 올라가므로 같은 자리를 천천히
+ * 다시 누르면 닫기 버튼이 눌릴 수 있다(안내만 닫힌다). 가려진 닫기를 누르려다 곡 추가 폼으로 넘어가는 것보다 낫다고 본다.
+ * 겹치지 않으면 스크롤하지 않으므로 누른 별은 제자리에 있다.
  */
-function ToggleFailureNotice({ detail, reveal, onDismiss }: ToggleFailureNoticeProps) {
+function ToggleFailureNotice({ detail, reveal, addSongButtonRef, onDismiss }: ToggleFailureNoticeProps) {
   const boxRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
-    if (reveal) boxRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [reveal])
+    const box = boxRef.current
+    if (box === null) return
+    if (reveal || isCoveredBy(box, addSongButtonRef.current)) box.scrollIntoView({ block: 'nearest' })
+  }, [reveal, addSongButtonRef])
 
   return (
     // list-scroll-margin(index.css): 스크롤해 보일 때 위쪽 검색창·오른쪽 아래 '곡 추가' 버튼에 가리지 않게 한다
@@ -368,7 +409,7 @@ function ToggleFailureNotice({ detail, reveal, onDismiss }: ToggleFailureNoticeP
     >
       {/* 알림 내용만 role="alert"로 읽히게 닫기 버튼은 밖에 둔다 */}
       <div role="alert" className="min-w-0 flex-1 py-1.5 break-keep wrap-anywhere">
-        <p className="font-semibold text-red-100">즐겨찾기를 바꾸지 못했어요</p>
+        <p className="font-semibold text-red-100">{SONG_ACTION_FAILURE_TITLE.favorite}</p>
         <p className="mt-1 text-sm leading-relaxed text-red-100/80">{detail}</p>
       </div>
       <button
