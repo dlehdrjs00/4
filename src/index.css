@@ -31,6 +31,24 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+@layer base {
+  /*
+   * 검색 입력(type="search")의 브라우저 기본 모양과 기본 지우기(X) 버튼을 없앤다.
+   * 기본 X는 접근 가능한 이름이 없고 브라우저마다 모양·동작이 달라서, 앱이 이름 있는 '검색어 지우기' 버튼을 따로 둔다
+   * (SearchBar). iOS Safari의 둥근 회색 검색창 모양도 없애 앱의 입력창 스타일을 그대로 쓴다.
+   * Tailwind 기본 스타일(preflight)은 ::-webkit-search-decoration만 지운다.
+   */
+  input[type='search'] {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+}
+
 @layer components {
   /*
    * 뷰어 가사 본문. 원문의 줄바꿈·들여쓰기·빈 줄을 그대로 보인다.
@@ -51,5 +69,17 @@ body {
   .lyrics-scroll-end {
     padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 35vh);
     padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 35svh);
+  }
+
+  /*
+   * 목록 화면에서 스크롤되는 영역의 포커스 가능한 요소(카드 링크·별·즐겨찾기만 보기·필터 초기화·안내 닫기)와 별 실패 안내.
+   * 키보드로 포커스를 옮기면 브라우저가 그 요소가 보이게 스크롤하는데, 여백이 없으면 위쪽 고정 검색창이나
+   * 오른쪽 아래 고정 '곡 추가' 버튼 밑으로 들어가 포커스가 가려진다. 위는 검색창 높이(4rem + 위쪽 안전 영역)보다,
+   * 아래는 버튼 영역(아래에서 1rem + 높이 3.5rem + 아래쪽 안전 영역)보다 1rem 넉넉하게 둔다(SongListPage와 맞춘다).
+   * scroll-margin은 상속되지 않아 요소마다 붙인다.
+   */
+  .list-scroll-margin {
+    scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 5rem);
+    scroll-margin-bottom: calc(env(safe-area-inset-bottom, 0px) + 5.5rem);
   }
 }

@@ -1,67 +1,384 @@
-import { useEffect, useRef, useState } from 'react'
-import { ListMusic } from 'lucide-react'
-import { getSongLoadStatus, getSongs } from '../storage/songStorage.ts'
-import { openSongFromList } from '../router.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
+import { ListMusic, Plus, SearchX, Star, X } from 'lucide-react'
+import { getSongLoadStatus, getSongs, toggleFavorite } from '../storage/songStorage.ts'
+import type { StorageErrorCode } from '../types/song.ts'
+import { openNewSong, openSongFromList } from '../router.ts'
 import { APP_NAME, useDocumentTitle } from '../documentTitle.ts'
 import { focusAfterNavigation } from '../focusAfterNavigation.ts'
+import { EMPTY_FILTER, filterAndSortSongs, isFilterActive } from '../lib/songFilter.ts'
+import type { SongFilter } from '../lib/songFilter.ts'
 import SongCard from '../components/SongCard.tsx'
+import SearchBar from '../components/SearchBar.tsx'
 import LoadProblemNotice from '../components/LoadProblemNotice.tsx'
 
 interface SongListPageProps {
   /** 뷰어에서 돌아왔을 때 이 ID의 곡 카드에 포커스를 돌려준다(키보드로 이어서 고를 수 있게) */
   focusSongId: string | null
+  /** 검색어·즐겨찾기만 보기. 화면을 오가도 유지되도록 App이 보관한다 */
+  filter: SongFilter
+  /** 검색·필터 조작 결과를 App에 돌려준다 */
+  onFilterChange: (next: SongFilter) => void
 }
 
-/** 곡 목록 화면 */
-export default function SongListPage({ focusSongId }: SongListPageProps) {
-  // 목록에 들어올 때마다 저장소에서 새로 읽는다. 첫 실행이면 getSongs가 샘플 두 곡을 기록한다.
+/** 별(즐겨찾기) 저장이 실패했을 때 그 카드 아래에 보이는 안내 */
+interface ToggleFailure {
+  /**
+   * 실패할 때마다 늘어나는 번호. 안내를 새 요소로 다시 그려(key), 같은 문구로 다시 실패해도
+   * 화면 읽기 프로그램이 다시 읽게 한다
+   */
+  seq: number
+  songId: string
+  detail: string
+  /** 키보드로 누른 별이면 true: 안내가 화면 밖에 있으면 보이게 스크롤한다(ToggleFailureNotice 참고) */
+  reveal: boolean
+}
+
+/**
+ * 다시 그린 뒤 옮길 포커스. 누른 버튼이 사라지거나 자리를 옮기면 포커스가 문서 처음(body)으로 사라지므로
+ * 이어서 조작할 수 있는 곳으로 옮긴다.
+ * - star: 이 곡의 별 버튼(별을 누른 곡, 즐겨찾기만 보기에서 빠진 카드 자리를 이어받은 곡, 안내를 닫은 곡)
+ * - first-card: 첫 카드 링크(필터 초기화 뒤)
+ * - reset-filter: '필터 초기화' 버튼(즐겨찾기만 보기에서 마지막 카드가 빠졌을 때)
+ * reveal이 true면 그 요소가 보이게 스크롤한다. 키보드로 조작했을 때만 쓴다(포커스가 화면 밖에 있으면 이어서
+ * 조작하기 어렵다). 터치·마우스로 조작했으면 화면을 움직이지 않는다(별을 이어서 누르는 흐름을 끊지 않게).
+ */
+type FocusRequest =
+  | { target: 'star'; songId: string; reveal: boolean }
+  | { target: 'first-card' | 'reset-filter'; reveal: boolean }
+
+/**
+ * 별 저장 실패 안내 문구. 저장소의 한국어 메시지를 그대로 쓰고, 화면이 바뀌지 않았다는 사실과
+ * 다시 시도해 볼 만한지를 덧붙인다.
+ */
+function toggleFailureDetail(error: StorageErrorCode, message: string): string {
+  switch (error) {
+    case 'write-failed':
+      return `${message} 별 표시는 바뀌지 않았어요. 다시 시도해 주세요.`
+    case 'not-found':
+      return `${message} 다른 탭이나 창에서 삭제되었을 수 있어요. 별 표시는 바뀌지 않았어요.`
+    default:
+      return `${message} 별 표시는 바뀌지 않았어요.`
+  }
+}
+
+/** container 안에서 이 곡의 별 버튼. ID에 어떤 문자가 있어도 되도록 선택자에 넣지 않고 값을 비교한다 */
+function findStarButton(container: HTMLElement | null, songId: string): HTMLButtonElement | null {
+  const buttons = container?.querySelectorAll<HTMLButtonElement>('button[data-favorite-for]') ?? []
+  for (const button of buttons) {
+    if (button.dataset.favoriteFor === songId) return button
+  }
+  return null
+}
+
+/**
+ * 포커스를 옮긴다. 이미 그 요소에 있으면 다시 주지 않는다.
+ * 스크롤은 reveal일 때만, 화면 밖에 있을 때 가장 가까운 쪽으로 조금만 한다(block: 'nearest'.
+ * 카드의 스크롤 여백 덕분에 위쪽 검색창·아래쪽 '곡 추가' 버튼에 가리지 않는다).
+ */
+function moveFocus(element: HTMLElement | null, reveal: boolean): void {
+  if (!element) return
+  if (document.activeElement !== element) element.focus({ preventScroll: true })
+  if (reveal) element.scrollIntoView({ block: 'nearest' })
+}
+
+/**
+ * 버튼을 키보드(Enter·Space)로 눌렀는지. 키보드로 누른 click 이벤트는 detail(클릭 횟수)이 0이고,
+ * 터치·마우스 클릭은 1 이상이다.
+ */
+function isKeyboardClick(event: MouseEvent<HTMLElement>): boolean {
+  return event.detail === 0
+}
+
+// '즐겨찾기만 보기' 토글. 켜지면 별과 같은 노란색으로 칠하고 별을 채워, 색과 모양으로 함께 상태를 보인다.
+// 포커스 링 색(outline-app-focus)은 평소에도 지정한다(이유는 SongCard 주석 참고).
+// list-scroll-margin(index.css): 키보드로 포커스할 때 위쪽 고정 검색창 밑으로 들어가지 않게 한다.
+// Tailwind가 소스에서 클래스 이름을 찾을 수 있게 클래스는 문자열로 온전히 적는다
+const FAVORITES_TOGGLE_CLASS = {
+  on: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-amber-300/15 px-4 text-sm font-semibold text-amber-100 ring-1 ring-amber-300/40 transition-colors hover:bg-amber-300/20 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-amber-300/25',
+  off: 'list-scroll-margin inline-flex min-h-12 items-center gap-2 rounded-full bg-app-surface px-4 text-sm font-semibold text-zinc-300 ring-1 ring-white/10 transition-colors hover:bg-app-surface-hover focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-app-surface-active',
+}
+
+/** 곡 목록 화면: 검색, 즐겨찾기만 보기, 곡 카드(뷰어 링크 + 별), 빈 상태, 곡 추가 */
+export default function SongListPage({ focusSongId, filter, onFilterChange }: SongListPageProps) {
+  // 목록에 들어올 때마다 저장소에서 새로 읽는다(App이 화면마다 새로 마운트한다). 첫 실행이면 getSongs가 샘플 두 곡을 기록한다.
   // 손상·접근 불가 상태면 getSongs는 빈 배열을 돌려주므로 읽기 상태를 함께 확인해 안내를 고른다.
-  const [{ songs, loadStatus }] = useState(() => {
+  const [initial] = useState(() => {
     const loadedSongs = getSongs()
     return { songs: loadedSongs, loadStatus: getSongLoadStatus() }
   })
-  const listRef = useRef<HTMLUListElement>(null)
+  const { loadStatus } = initial
+  // 저장 배열 순서 그대로 둔다. 별을 바꾸면 저장소가 돌려준 곡으로 그 자리만 바꾼다(동률 정렬이 저장 순서를 따른다)
+  const [songs, setSongs] = useState(initial.songs)
+  const [toggleFailure, setToggleFailure] = useState<ToggleFailure | null>(null)
+  const failureSeqRef = useRef(0)
+  const focusRequestRef = useRef<FocusRequest | null>(null)
+  const mainRef = useRef<HTMLElement>(null)
+  const resetFilterRef = useRef<HTMLButtonElement>(null)
+  const firstSongButtonRef = useRef<HTMLButtonElement>(null)
 
   useDocumentTitle()
 
+  // 표시용 계산(검색·즐겨찾기만 보기·정렬). 저장소를 부르지 않고 songs·filter도 바꾸지 않는다
+  const visibleSongs = useMemo(() => filterAndSortSongs(songs, filter), [songs, filter])
+  const filterActive = isFilterActive(filter)
+
+  // 정상 목록(곡 1개 이상)에서만 검색창·즐겨찾기만 보기·'곡 추가' 버튼을 보인다.
+  // 손상·접근 불가면 불러오기 문제 안내만, 정상 0곡이면 첫 곡 등록 안내만 보인다(검색할 곡이 없다)
+  const hasSongs = loadStatus === 'ok' && songs.length > 0
+  const hasNoSongs = loadStatus === 'ok' && songs.length === 0
+
   useEffect(() => {
     if (focusSongId === null) return
-    const cards = listRef.current?.querySelectorAll<HTMLAnchorElement>('a[data-song-id]') ?? []
-    for (const card of cards) {
-      if (card.dataset.songId === focusSongId) {
-        focusAfterNavigation(card)
-        break
-      }
-    }
+    const cards = Array.from(mainRef.current?.querySelectorAll<HTMLAnchorElement>('a[data-song-id]') ?? [])
+    const returned = cards.find((card) => card.dataset.songId === focusSongId)
+    // 돌아온 곡의 카드가 없으면(뷰어에서 삭제함, 바꾼 별·제목이 지금의 검색·즐겨찾기만 보기 조건에 맞지 않음 등)
+    // 포커스가 문서 처음(body)에 남아 화면 읽기 프로그램이 위치를 잃지 않게, 이어서 조작할 곳으로 옮긴다:
+    // 첫 카드 → (결과 0건이면) '필터 초기화' → (곡이 하나도 없으면) '첫 번째 곡 등록하기'.
+    // 손상·접근 불가 안내만 보이는 화면에는 옮길 곳이 없어 그대로 둔다
+    focusAfterNavigation(returned ?? cards[0] ?? resetFilterRef.current ?? firstSongButtonRef.current)
   }, [focusSongId])
+
+  useEffect(() => {
+    // 곡이 하나도 없으면 검색창을 보이지 않으므로, 남아 있던 검색어·즐겨찾기만 보기(예: 검색 중 마지막 곡 삭제)를 비운다.
+    // 그대로 두면 다음에 곡을 추가하고 돌아왔을 때 보이지 않던 조건이 새 곡을 가려 '일치하는 곡이 없습니다'가 된다
+    if (hasNoSongs && (filter.query !== '' || filter.favoritesOnly)) onFilterChange(EMPTY_FILTER)
+  }, [hasNoSongs, filter, onFilterChange])
+
+  useLayoutEffect(() => {
+    // 화면에 그리기 전에 포커스를 옮긴다(버튼이 사라진 뒤 포커스가 body로 가는 순간을 보이지 않게)
+    const request = focusRequestRef.current
+    if (request === null) return
+    focusRequestRef.current = null
+    switch (request.target) {
+      case 'star':
+        moveFocus(findStarButton(mainRef.current, request.songId), request.reveal)
+        break
+      case 'first-card':
+        moveFocus(mainRef.current?.querySelector<HTMLAnchorElement>('a[data-song-id]') ?? null, request.reveal)
+        break
+      case 'reset-filter':
+        moveFocus(resetFilterRef.current, request.reveal)
+        break
+    }
+  })
+
+  function handleToggleFavorite(songId: string, event: MouseEvent<HTMLButtonElement>) {
+    const button = event.currentTarget
+    // Safari는 버튼을 눌러도 포커스를 주지 않는다. 포커스가 별에 없었으면 별을 누른 뒤에도 옮기지 않는다
+    const starHadFocus = document.activeElement === button
+    const reveal = isKeyboardClick(event)
+
+    const result = toggleFavorite(songId)
+    if (!result.ok) {
+      // 별·순서·카드는 그대로 두고(저장되지 않았으므로) 이유를 그 카드 아래에 알린다
+      failureSeqRef.current += 1
+      setToggleFailure({
+        seq: failureSeqRef.current,
+        songId,
+        detail: toggleFailureDetail(result.error, result.message),
+        reveal,
+      })
+      return
+    }
+
+    // 저장소가 돌려준 최신 곡(isFavorite·updatedAt)으로 그 자리만 바꾼다. 정렬은 visibleSongs가 다시 계산한다
+    const updated = result.value
+    const nextSongs = songs.map((song) => (song.id === updated.id ? updated : song))
+    const nextVisible = filterAndSortSongs(nextSongs, filter)
+    if (nextVisible.some((song) => song.id === updated.id)) {
+      // 카드가 정렬 위치를 옮기면 React가 요소를 옮기면서 포커스가 풀릴 수 있으므로 별에 다시 준다
+      if (starHadFocus) focusRequestRef.current = { target: 'star', songId: updated.id, reveal }
+    } else {
+      // 즐겨찾기만 보기에서 별을 꺼 카드가 빠졌다. 그 자리를 이어받은 카드(마지막이었으면 바로 앞 카드)의 별로,
+      // 남은 카드가 없으면 '필터 초기화' 버튼으로 포커스를 옮긴다
+      const removedIndex = Math.max(0, visibleSongs.findIndex((song) => song.id === updated.id))
+      const successor = nextVisible[Math.min(removedIndex, nextVisible.length - 1)]
+      focusRequestRef.current = successor
+        ? { target: 'star', songId: successor.id, reveal }
+        : { target: 'reset-filter', reveal: true }
+    }
+    setSongs(nextSongs)
+    setToggleFailure(null)
+  }
+
+  function handleDismissFailure(songId: string, event: MouseEvent<HTMLButtonElement>) {
+    setToggleFailure(null)
+    // 닫기 버튼이 사라지므로 안내가 붙어 있던 카드의 별로 포커스를 돌려준다
+    focusRequestRef.current = { target: 'star', songId, reveal: isKeyboardClick(event) }
+  }
+
+  function handleToggleFavoritesOnly() {
+    onFilterChange({ ...filter, favoritesOnly: !filter.favoritesOnly })
+  }
+
+  function handleResetFilter(event: MouseEvent<HTMLButtonElement>) {
+    // 검색어와 즐겨찾기만 보기를 함께 해제한다. 이 버튼은 곧 사라지므로 전체 목록의 첫 카드로 포커스를 옮긴다
+    // (검색창으로 옮기면 휴대폰 키보드가 올라와 목록을 가린다)
+    onFilterChange(EMPTY_FILTER)
+    focusRequestRef.current = { target: 'first-card', reveal: isKeyboardClick(event) }
+  }
 
   return (
     <>
-      <header className="px-5 pt-[calc(env(safe-area-inset-top,0px)_+_1.5rem)] pb-4">
+      <header className="px-5 pt-[calc(env(safe-area-inset-top,0px)_+_1.5rem)] pb-2">
         <h1 className="text-2xl font-bold tracking-tight">{APP_NAME}</h1>
       </header>
 
-      <main className="px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_2rem)]">
-        {loadStatus !== 'ok' && <LoadProblemNotice status={loadStatus} />}
+      <main
+        ref={mainRef}
+        // 정상 목록에서는 오른쪽 아래 '곡 추가' 버튼(아래에서 1rem + 높이 3.5rem + 아래쪽 안전 영역)이 끝까지 스크롤한
+        // 마지막 카드를 가리지 않도록 버튼보다 2rem 더 높은 아래 여백을 둔다
+        className={
+          hasSongs
+            ? 'px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_6.5rem)]'
+            : 'px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_2rem)]'
+        }
+      >
+        {loadStatus !== 'ok' && (
+          <div className="pt-2">
+            <LoadProblemNotice status={loadStatus} />
+          </div>
+        )}
 
-        {songs.length > 0 ? (
-          // list-style: none인 목록은 Safari(VoiceOver)가 목록으로 알리지 않으므로 role="list"를 명시한다
-          <ul ref={listRef} role="list" aria-label="곡 목록" className="flex flex-col gap-3">
-            {songs.map((song) => (
-              <li key={song.id}>
-                <SongCard song={song} onOpen={openSongFromList} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          loadStatus === 'ok' && (
-            <div className="flex flex-col items-center gap-3 px-6 pt-20 text-center text-zinc-400">
-              <ListMusic aria-hidden="true" className="size-10 text-zinc-500" />
-              <p className="text-lg">저장된 곡이 없어요</p>
+        {hasNoSongs && (
+          <div className="flex flex-col items-center gap-3 px-6 pt-20 text-center text-zinc-400">
+            <ListMusic aria-hidden="true" className="size-10 text-zinc-500" />
+            <p className="text-lg break-keep">저장된 곡이 없어요</p>
+            <button
+              ref={firstSongButtonRef}
+              type="button"
+              onClick={openNewSong}
+              className="mt-3 inline-flex min-h-12 items-center gap-2 rounded-full bg-app-focus pr-6 pl-5 font-semibold text-zinc-950 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-sky-400"
+            >
+              <Plus aria-hidden="true" className="size-5" />
+              첫 번째 곡 등록하기
+            </button>
+          </div>
+        )}
+
+        {hasSongs && (
+          <>
+            {/*
+              검색창은 스크롤해도 위에 붙어 있다(sticky). 아래로 지나가는 카드가 비치지 않게 배경을 칠하고,
+              main의 좌우 여백(px-4)까지 배경이 닿도록 -mx-4 px-4로 넓힌다.
+              위쪽 안전 영역(노치)만큼 띄워 붙었을 때도 입력창이 가리지 않게 한다. 높이는 4rem + 위쪽 안전 영역이다
+              (index.css의 list-scroll-margin 위쪽 여백과 맞춘다).
+            */}
+            <div className="sticky top-0 z-10 -mx-4 bg-app-bg px-4 pt-[calc(env(safe-area-inset-top,0px)_+_0.5rem)] pb-2">
+              <SearchBar query={filter.query} onQueryChange={(query) => onFilterChange({ ...filter, query })} />
             </div>
-          )
+
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 pt-1 pb-3">
+              <button
+                type="button"
+                aria-pressed={filter.favoritesOnly}
+                onClick={handleToggleFavoritesOnly}
+                className={filter.favoritesOnly ? FAVORITES_TOGGLE_CLASS.on : FAVORITES_TOGGLE_CLASS.off}
+              >
+                <Star aria-hidden="true" className={filter.favoritesOnly ? 'size-5 fill-current' : 'size-5'} />
+                즐겨찾기만 보기
+              </button>
+              {/* 결과 수. 입력할 때마다 바뀌는 수를 화면 읽기 프로그램이 방해하지 않는 때에 읽어 준다(role="status") */}
+              <p role="status" className="text-sm text-zinc-400 tabular-nums">
+                {filterActive ? `${songs.length}곡 중 ${visibleSongs.length}곡` : `전체 ${songs.length}곡`}
+              </p>
+            </div>
+
+            {visibleSongs.length > 0 ? (
+              // list-style: none인 목록은 Safari(VoiceOver)가 목록으로 알리지 않으므로 role="list"를 명시한다
+              <ul role="list" aria-label="곡 목록" className="flex flex-col gap-3">
+                {visibleSongs.map((song) => (
+                  <li key={song.id}>
+                    <SongCard song={song} onOpen={openSongFromList} onToggleFavorite={handleToggleFavorite} />
+                    {toggleFailure?.songId === song.id && (
+                      <ToggleFailureNotice
+                        key={toggleFailure.seq}
+                        detail={toggleFailure.detail}
+                        reveal={toggleFailure.reveal}
+                        onDismiss={(event) => handleDismissFailure(song.id, event)}
+                      />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center text-zinc-400">
+                <SearchX aria-hidden="true" className="size-10 text-zinc-500" />
+                <p className="text-lg break-keep">일치하는 곡이 없습니다</p>
+                <button
+                  ref={resetFilterRef}
+                  type="button"
+                  onClick={handleResetFilter}
+                  className="list-scroll-margin mt-3 min-h-12 rounded-full bg-white/10 px-6 font-semibold text-app-fg transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-white/20"
+                >
+                  필터 초기화
+                </button>
+              </div>
+            )}
+
+            {/*
+              곡 추가: 오른손 엄지가 닿는 오른쪽 아래에 고정한다. 바깥 상자는 화면 가운데 max-w-md 열과 같은 폭이라
+              데스크톱에서도 버튼이 열의 오른쪽 안쪽에 놓인다. 바깥 상자는 누름을 통과시키고(pointer-events-none)
+              버튼만 누를 수 있다. 아래쪽 안전 영역(홈 인디케이터) 위에 둔다
+            */}
+            <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto flex w-full max-w-md justify-end px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_1rem)]">
+              <button
+                type="button"
+                onClick={openNewSong}
+                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-app-focus pr-6 pl-5 text-base font-semibold text-zinc-950 shadow-lg shadow-black/50 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-sky-400"
+              >
+                <Plus aria-hidden="true" className="size-6" />곡 추가
+              </button>
+            </div>
+          </>
         )}
       </main>
     </>
+  )
+}
+
+interface ToggleFailureNoticeProps {
+  detail: string
+  /** 키보드로 누른 별이면 true. 안내가 화면 밖에 있으면 보이게 스크롤한다 */
+  reveal: boolean
+  onDismiss: (event: MouseEvent<HTMLButtonElement>) => void
+}
+
+/**
+ * 별 저장 실패 안내. 실패한 카드 바로 아래에 둔다. 실패할 때만 그린다(빈 role="alert"를 두지 않는다).
+ *
+ * 왜 카드 바로 아래인가: 목록 위쪽에 두면 아래로 스크롤한 상태에서는 보이지 않고, 안내가 들어간 만큼 카드가 밀려
+ * 다시 누르려던 별 자리에 다른 카드가 온다. 카드 아래에 넣으면 누른 별은 제자리에 있어 같은 자리를 다시 눌러 재시도할 수 있다.
+ * 같은 이유로 터치·마우스로 눌렀을 때는 스크롤하지 않는다. 스크롤하면 손가락·포인터 밑으로 안내의 닫기 버튼이
+ * 들어와, 재시도하려던 누름이 닫기가 된다. 키보드로 눌렀을 때만(reveal) 안내가 보이게 가장 가까운 쪽으로 조금 스크롤한다.
+ */
+function ToggleFailureNotice({ detail, reveal, onDismiss }: ToggleFailureNoticeProps) {
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  useLayoutEffect(() => {
+    if (reveal) boxRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [reveal])
+
+  return (
+    // list-scroll-margin(index.css): 스크롤해 보일 때 위쪽 검색창·오른쪽 아래 '곡 추가' 버튼에 가리지 않게 한다
+    <div
+      ref={boxRef}
+      className="list-scroll-margin mt-2 flex items-start gap-1 rounded-2xl border border-red-300/30 bg-red-400/10 py-2 pr-1 pl-4"
+    >
+      {/* 알림 내용만 role="alert"로 읽히게 닫기 버튼은 밖에 둔다 */}
+      <div role="alert" className="min-w-0 flex-1 py-1.5 break-keep wrap-anywhere">
+        <p className="font-semibold text-red-100">즐겨찾기를 바꾸지 못했어요</p>
+        <p className="mt-1 text-sm leading-relaxed text-red-100/80">{detail}</p>
+      </div>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="안내 닫기"
+        className="list-scroll-margin flex size-12 shrink-0 items-center justify-center rounded-full text-red-100/80 transition-colors hover:bg-white/10 hover:text-red-50 focus-visible:outline-2 focus-visible:-outline-offset-2 outline-app-focus active:bg-white/15"
+      >
+        <X aria-hidden="true" className="size-5" />
+      </button>
+    </div>
   )
 }

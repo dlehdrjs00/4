@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 /**
- * 노래방 가사 PWA · Phase 1 브라우저(E2E) 검증 스크립트
+ * 노래방 가사 PWA · 브라우저(E2E) 회귀 검증 스크립트(Phase 1의 보장 + Phase 2 화면 구조)
  *
  * 실행: npm run verify:e2e   (= node scripts/verify-e2e.mjs [옵션])
  *
- * 지시서 4절 순서대로 확인한다:
+ * Phase 1 지시서 4절 순서대로 확인한다:
  *   npm install → npm run dev(목록·첫 방문·전체 삭제·손상 데이터) → npx vitest run → npm run build →
  *   npm run preview(빌드 결과·뷰어 스타일·오프라인 새로고침·서버 종료 후 새로고침·앱 재실행)
  * 항목마다 통과/실패/미검증과 관찰값을 출력하고, 실패가 하나라도 있으면 종료 코드 1로 끝난다.
  * 앱 코드는 바꾸지 않는다. 삭제·손상 상태의 쓰기는 개발 서버에서 실제 저장소 모듈
  * (/src/storage/songStorage.ts)을 import해 호출하고, 빌드 결과에서는 localStorage 값을 직접 넣는다.
+ *
+ * Phase 2(곡 등록·수정·삭제, 검색, 즐겨찾기)로 화면이 바뀌어 갱신한 항목(Phase 2 지시서 5절 2항)
+ * - E3: '입력·버튼 0개(목록)·뒤로가기 버튼만(뷰어)' 대신, Phase 2 필수 UI(목록 검색창·즐겨찾기만 보기·곡 추가·카드 별,
+ *   뷰어 헤더 네 버튼, 곡 추가·수정 폼의 입력 다섯 개와 저장·취소)가 있고 Phase 3·4 전용 UI가 없는지 본다.
+ * - E5: 고정된 Tab 횟수 대신 실제 포커스 순서(목록: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어: 가사에서 Shift+Tab)를 단언한다.
+ * - 11: 헤더의 첫 버튼('header button') 대신 이름이 '목록으로 돌아가기'인 헤더 버튼을 집는다.
+ * - 7은 0곡 화면의 '첫 번째 곡 등록하기'를, 8·E6·E2는 손상·접근 불가·없는 곡 화면의 구조(손상 안내 우선, 등록 유도 없음,
+ *   없는 곡 뷰어에는 목록 복귀 버튼만)를 함께 확인한다. 나머지 보장은 Phase 1과 같다.
+ * Phase 2 기능의 실제 UI 흐름(등록 → 뷰어 → 수정 → 즐겨찾기 → 삭제, 검색, 이탈 확인, 쓰기 실패 재시도 등)은
+ * 이 스크립트가 아니라 Phase 2 E2E가 맡는다.
  *
  * 전제 조건
  * - Node 20 이상, Linux 기준. 서버 프로세스 그룹이 남았는지 /proc로 확인한다(다른 OS에서는 포트 닫힘만 확인).
@@ -66,6 +76,38 @@ const APP_NAME = '노래방 가사'
 const EMPTY_TEXT = '저장된 곡이 없어요'
 const BACK_BUTTON_NAME = '목록으로 돌아가기'
 const NOT_FOUND_TEXT = '곡을 찾을 수 없어요'
+
+// Phase 2 화면의 접근 가능한 이름·문구(src/pages·src/components의 aria-label·레이블·글자와 같아야 한다)
+/** 목록 검색 입력(type="search", role searchbox) */
+const SEARCH_NAME = '곡 검색'
+const FAVORITES_ONLY_NAME = '즐겨찾기만 보기'
+const ADD_SONG_NAME = '곡 추가'
+/** 정상 0곡 화면의 등록 버튼 */
+const FIRST_SONG_CTA = '첫 번째 곡 등록하기'
+const NO_RESULTS_TEXT = '일치하는 곡이 없습니다'
+/** 목록 카드 별 버튼 이름: '<곡 제목> 즐겨찾기' */
+const starName = (title) => `${title.trim()} 즐겨찾기`
+/** 곡이 있는 뷰어 헤더의 버튼(문서 순서 = Tab 순서) */
+const VIEWER_BUTTONS = [BACK_BUTTON_NAME, '즐겨찾기', '곡 수정', '곡 삭제']
+/** 곡 추가·수정 폼의 입력 요소(레이블)와 버튼(문서 순서) */
+const FORM_INPUTS = ['곡 제목', '가수', 'TJ 번호', '금영(KY) 번호', '가사']
+const FORM_INPUT_KINDS = ['input:text', 'input:text', 'input:text', 'input:text', 'textarea']
+const FORM_BUTTONS = ['취소', '저장']
+/** 목록에서 첫 카드 링크 전에 Tab이 거치는 요소 */
+const LIST_TAB_STOPS = [SEARCH_NAME, FAVORITES_ONLY_NAME]
+/** 뷰어 가사 본문에서 Shift+Tab으로 거치는 요소 */
+const VIEWER_SHIFT_TAB_STOPS = ['곡 삭제', '곡 수정', '즐겨찾기', BACK_BUTTON_NAME]
+/** Tab·Shift+Tab을 누르는 상한(무한히 돌지 않게) */
+const MAX_TAB_PRESSES = 10
+/** 저장된 곡을 읽지 못했을 때의 안내(LoadProblemNotice) 제목 */
+const LOAD_PROBLEM_TITLE = '저장된 곡을 불러오지 못했어요'
+/**
+ * Phase 3·4 전용 컨트롤의 이름·글자에 들어갈 낱말(글자 크기 조절, 원문·발음 줄 스타일, 원문 숨김, 화면 꺼짐 방지,
+ * JSON 백업·복원(내보내기·가져오기), 설정 화면). 이런 이름의 컨트롤이 Phase 2 화면에 있으면 안 된다
+ */
+const PHASE34_WORDS = ['글자 크기', '원문', '발음', '화면 꺼짐', '백업', '복원', '내보내기', '가져오기', '설정']
+/** Phase 3·4 전용 컨트롤 모양(글자 크기 슬라이더, 백업 파일 선택, 켜고 끄는 스위치) */
+const PHASE34_SHAPES = 'input[type="range"], input[type="file"], [role="slider"], [role="switch"]'
 
 /** 지시서 3절의 샘플 두 곡(가사 개행까지 원문 그대로) */
 const SAMPLE1 = {
@@ -143,17 +185,17 @@ defineCheck('3', 'npx vitest run')
 defineCheck('4', 'npm run build (tsc -b → vite build)')
 defineCheck('5', 'npm run preview로 빌드 결과 열기')
 defineCheck('6', '첫 방문 2곡 → 새로고침 후 동일한 두 ID, setItem 증가 없음 (dev·preview)')
-defineCheck('7', '전체 삭제(deleteSong) → 새로고침 → 0곡 + "저장된 곡이 없어요"')
-defineCheck('8', '손상된 곡 JSON(깨진 JSON·구조 오류) → 화면 열림·원본 보존·샘플 미주입·쓰기 실패 반환')
+defineCheck('7', '전체 삭제(deleteSong) → 새로고침 → 0곡 + "저장된 곡이 없어요"·"첫 번째 곡 등록하기"')
+defineCheck('8', '손상된 곡 JSON(깨진 JSON·구조 오류) → 화면 열림·손상 안내 우선·원본 보존·샘플 미주입·쓰기 실패 반환')
 defineCheck('9', '오프라인 일반 새로고침 → 두 곡 열람·헤더/브라우저 뒤로가기 (서버 종료 교차 확인 포함)')
 defineCheck('10', '오프라인 중 외부 네트워크 요청 0건·콘솔 에러 0건')
-defineCheck('11', '뷰어 가사 계산 스타일(22px·pre-wrap)·본문 스크롤 후 뒤로 버튼')
+defineCheck('11', '뷰어 가사 계산 스타일(22px·pre-wrap)·본문 스크롤 후 "목록으로 돌아가기" 버튼(헤더 버튼 모두 화면 안)')
 defineCheck('E1', '추가: 빌드 산출물(manifest·실제 PNG 아이콘·서비스 워커·등록 코드·precache 목록)')
-defineCheck('E2', '추가: 잘못된 곡 ID 주소 → 안내 후 목록 복귀')
-defineCheck('E3', '추가: Phase 2~4 UI 부재(입력 요소·추가/편집/검색/설정 버튼 없음)')
+defineCheck('E2', '추가: 잘못된 곡 ID 주소 → 안내(목록 복귀 버튼만) 후 목록 복귀')
+defineCheck('E3', '추가: Phase 2 필수 UI 존재·Phase 3·4 전용 UI 부재(목록·뷰어·곡 수정 폼·곡 추가 폼)')
 defineCheck('E4', '추가: 레이아웃·색상(모바일 폭, 데스크톱 중앙 max-w-md, #0F0F12/#F5F5F7)')
-defineCheck('E5', '추가: 키보드로 카드 선택(Enter) → 뷰어 → 뒤로 → 카드 포커스 복귀')
-defineCheck('E6', '추가: localStorage 읽기 예외(getItem throw) → 화면 열림·쓰기 없음')
+defineCheck('E5', '추가: 키보드 포커스 순서(목록 Tab: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어 Shift+Tab: 곡 삭제 → 곡 수정 → 즐겨찾기 → 목록으로 돌아가기)·Enter로 열기·복귀 → 카드 포커스 복귀')
+defineCheck('E6', '추가: localStorage 읽기 예외(getItem throw) → 화면 열림·접근 불가 안내 우선·쓰기 없음')
 defineCheck('E7', '추가: 앱 재실행(브라우저 프로필 유지, 서버 종료·오프라인 상태로 새로 열기)')
 defineCheck('E8', '추가: 서버 종료 확인(dev·preview 프로세스 그룹·포트)')
 
@@ -566,16 +608,162 @@ async function readState(page) {
         raw,
         initialRaw: window.__e2e ? window.__e2e.initialRaw : undefined,
         log: window.__e2e ? window.__e2e.log.slice() : [],
-        buttons: Array.from(document.querySelectorAll('button, [role="button"]')).map(
-          (b) => b.getAttribute('aria-label') || b.textContent.trim(),
-        ),
-        inputs: document.querySelectorAll(
-          'input, textarea, select, [contenteditable="true"], [role="searchbox"], [role="switch"], [role="checkbox"], [role="slider"]',
-        ).length,
       }
     },
     { key: SONGS_KEY, emptyText: EMPTY_TEXT },
   )
+}
+
+/**
+ * 화면의 컨트롤 구조를 읽는다(E2·E3·E5·7·8·E6에서 쓴다). 저장소는 읽지 않는다(E6의 getItem 예외와 무관).
+ * - 접근 가능한 이름은 이 앱이 쓰는 방식만 간단히 계산한다: aria-labelledby → aria-label → 연결된 <label> →
+ *   (입력 요소) title·placeholder / (그 밖) 글자·title. 필수 컨트롤은 E3에서 Playwright의 역할·이름 조회로도 교차 확인한다.
+ * - Phase 3·4 전용 UI는 두 가지로 찾는다. 모양(PHASE34_SHAPES: 슬라이더·파일 선택·스위치)과, 포커스·조작할 수 있는 요소의
+ *   이름·글자·title·placeholder에 PHASE34_WORDS가 들어 있는지. 입력 요소의 값(사용자 가사 등)과 가사 본문 스크롤 영역
+ *   (main[tabindex])은 컨트롤 이름이 아니므로 보지 않는다. 카드 링크의 이름은 곡 제목·가수·번호라서, 이 검사는 샘플 곡처럼
+ *   그런 낱말이 없는 데이터에서 돌린다.
+ */
+async function inspectUi(page) {
+  return page.evaluate(
+    ({ words, shapes }) => {
+      const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
+      const nameOf = (el) => {
+        const ids = el.getAttribute('aria-labelledby')
+        if (ids) {
+          const text = clean(ids.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' '))
+          if (text) return text
+        }
+        const aria = clean(el.getAttribute('aria-label'))
+        if (aria) return aria
+        if (el.labels && el.labels.length > 0) return clean(Array.from(el.labels, (label) => label.textContent).join(' '))
+        if (el.matches('input, textarea, select')) return clean(el.getAttribute('title') || el.getAttribute('placeholder'))
+        return clean(el.textContent) || clean(el.getAttribute('title'))
+      }
+      const isVisible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden'
+      const kindOf = (el) => {
+        if (el.tagName === 'INPUT') return `input:${el.type}`
+        if (el.tagName === 'TEXTAREA' || el.tagName === 'SELECT') return el.tagName.toLowerCase()
+        return `${el.tagName.toLowerCase()}[role=${el.getAttribute('role') ?? ''}]`
+      }
+      const isField = (el) => el.matches('input, textarea, select')
+
+      const buttons = Array.from(document.querySelectorAll('button, [role="button"]'), (el) => ({
+        name: nameOf(el),
+        pressed: el.getAttribute('aria-pressed'),
+        visible: isVisible(el),
+      }))
+      const inputs = Array.from(
+        document.querySelectorAll(
+          'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="searchbox"], [role="textbox"], ' +
+            '[role="combobox"], [role="spinbutton"], [role="slider"], [role="switch"], [role="checkbox"], [role="radio"]',
+        ),
+        (el) => ({ name: nameOf(el), kind: kindOf(el), inputmode: el.getAttribute('inputmode'), visible: isVisible(el) }),
+      )
+      // 카드 링크 안에 다른 컨트롤이 들어 있으면 잘못된 중첩이다(별 버튼은 링크의 형제여야 한다)
+      const cards = Array.from(document.querySelectorAll('a[href^="#/song/"]'), (a) => ({
+        id: a.dataset.songId ?? null,
+        nested: a.querySelectorAll('a, button, input, select, textarea, [role="button"], [tabindex]').length,
+      }))
+
+      const controls = document.querySelectorAll(
+        'a[href], button, input, select, textarea, summary, [contenteditable=""], [contenteditable="true"], ' +
+          '[role="button"], [role="link"], [role="switch"], [role="slider"], [role="checkbox"], [role="radio"], [role="menuitem"], ' +
+          '[role="menuitemcheckbox"], [role="menuitemradio"], [role="tab"], [role="option"], [role="combobox"], [role="spinbutton"], ' +
+          '[role="searchbox"], [role="textbox"], [tabindex]:not([tabindex="-1"]):not(main)',
+      )
+      const phase34Named = []
+      for (const el of controls) {
+        const name = nameOf(el)
+        const hay = [name, isField(el) ? '' : el.textContent, el.getAttribute('title'), el.getAttribute('placeholder')].map(clean).join(' ')
+        const hits = words.filter((word) => hay.includes(word))
+        if (hits.length > 0) phase34Named.push(`${el.tagName.toLowerCase()} "${name}"(${hits.join('·')})`)
+      }
+      const phase34Shapes = Array.from(document.querySelectorAll(shapes), (el) => {
+        const role = el.getAttribute('role')
+        return `${el.tagName.toLowerCase()}${el.tagName === 'INPUT' ? `[type=${el.type}]` : ''}${role ? `[role=${role}]` : ''} "${nameOf(el)}"`
+      })
+
+      const active = document.activeElement
+      const focused = active && active !== document.body && active !== document.documentElement
+      return {
+        hash: location.hash,
+        h1s: Array.from(document.querySelectorAll('h1'), (h) => clean(h.textContent)),
+        alerts: Array.from(document.querySelectorAll('[role="alert"]'), (el) => clean(el.innerText)),
+        bodyText: document.body.innerText,
+        buttons,
+        inputs,
+        cards,
+        phase34Named,
+        phase34Shapes,
+        active: {
+          tag: active ? active.tagName.toLowerCase() : null,
+          name: focused ? nameOf(active) : '',
+          cardId: focused && active.matches('a[href^="#/song/"]') ? (active.dataset.songId ?? active.getAttribute('href')) : null,
+          isLyrics: Boolean(focused && active.matches('main[aria-label="가사"]')),
+        },
+      }
+    },
+    { words: PHASE34_WORDS, shapes: PHASE34_SHAPES },
+  )
+}
+
+const buttonNames = (ui) => ui.buttons.map((b) => b.name)
+/** 버튼이 하나 이상 있고 전부 '목록으로 돌아가기'인지(없는 곡·불러오기 문제 뷰어: 즐겨찾기·수정·삭제가 없어야 한다) */
+const onlyBackButtons = (ui) => ui.buttons.length > 0 && ui.buttons.every((b) => b.name === BACK_BUTTON_NAME)
+
+/** Phase 3·4 전용 UI(모양·낱말)가 없는지 */
+function expectPhase34Absent(id, label, ui) {
+  return expectThat(
+    id,
+    ui.phase34Shapes.length === 0 && ui.phase34Named.length === 0,
+    `${label}: Phase 3·4 전용 UI 없음 — 슬라이더·파일 선택·스위치 ${ui.phase34Shapes.length ? fmt(ui.phase34Shapes) : '0개'}, ` +
+      `Phase 3·4 낱말이 이름·글자에 든 컨트롤 ${ui.phase34Named.length ? fmt(ui.phase34Named) : '0개'}`,
+  )
+}
+
+/**
+ * 저장된 곡을 읽지 못한 목록(손상·접근 불가): 불러오기 문제 안내가 첫 알림이고, 정상 0곡·검색 결과 없음·첫 등록 CTA로
+ * 유도하지 않는다(Phase 2 지시서 1절). 정상 목록용 컨트롤(검색창·즐겨찾기만 보기·곡 추가)은 관찰값으로만 남긴다
+ */
+async function expectLoadProblemFirst(id, prefix, page) {
+  const ui = await inspectUi(page)
+  const leaks = [EMPTY_TEXT, NO_RESULTS_TEXT, FIRST_SONG_CTA].filter((text) => ui.bodyText.includes(text))
+  const first = ui.alerts[0] ?? null
+  expectThat(
+    id,
+    first !== null && first.startsWith(LOAD_PROBLEM_TITLE) && leaks.length === 0,
+    `${prefix} 손상 안내 우선: 첫 알림 ${first === null ? '없음' : fmt(`${first.slice(0, 40)}…`)}, ` +
+      `정상 0곡·검색 결과 없음·첫 등록 문구 ${leaks.length ? fmt(leaks) : '없음'}`,
+  )
+  info(id, `${prefix} 화면 컨트롤: 버튼 ${fmt(buttonNames(ui))}, 입력 ${fmt(ui.inputs.map((i) => i.name))}`)
+  return ui
+}
+
+/** 곡 추가·수정 폼: 주소, 입력 다섯 개(레이블·종류), 저장·취소, Phase 3·4 부재 */
+async function expectFormUi(id, page, label, expectedHash) {
+  const ui = await inspectUi(page)
+  expectThat(id, ui.hash === expectedHash, `${label}: 주소 ${ui.hash}(기대 ${expectedHash}), 제목 ${fmt(ui.h1s)}`)
+  const inputsOk =
+    sameArray(ui.inputs.map((i) => i.name), FORM_INPUTS) &&
+    sameArray(ui.inputs.map((i) => i.kind), FORM_INPUT_KINDS) &&
+    ui.inputs.every((i) => i.visible)
+  expectThat(
+    id,
+    inputsOk,
+    `${label}: 입력 요소(문서 순서) ${fmt(ui.inputs.map((i) => `${i.name}(${i.kind}${i.inputmode ? `, inputmode ${i.inputmode}` : ''})`))}, ` +
+      `모두 보임=${ui.inputs.every((i) => i.visible)}`,
+  )
+  // Playwright의 레이블 조회로도 입력 요소가 하나씩 찾아지는지(레이블-입력 연결)
+  const byLabel = []
+  for (const name of FORM_INPUTS) byLabel.push([name, await page.getByLabel(name, { exact: true }).count()])
+  expectThat(id, byLabel.every(([, count]) => count === 1), `${label}: 레이블로 찾은 입력 ${byLabel.map(([n, c]) => `${n} ${c}개`).join(', ')}`)
+  expectThat(
+    id,
+    sameArray(buttonNames(ui), FORM_BUTTONS) && ui.buttons.every((b) => b.visible),
+    `${label}: 버튼(문서 순서) ${fmt(buttonNames(ui))}, 모두 보임=${ui.buttons.every((b) => b.visible)}`,
+  )
+  expectPhase34Absent(id, label, ui)
+  return ui
 }
 
 /** 이번 문서에서 곡 키에 대한 쓰기(setItem·removeItem·clear) */
@@ -625,7 +813,7 @@ function describeViewer(v) {
 }
 
 async function backViaHeader(page, expectedCards) {
-  await page.getByRole('button', { name: BACK_BUTTON_NAME }).click()
+  await page.getByRole('button', { name: BACK_BUTTON_NAME, exact: true }).click()
   await waitForListScreen(page)
   const state = await readState(page)
   return { ok: state.cards.length === expectedCards && (state.hash === '' || state.hash === '#/'), state }
@@ -878,7 +1066,14 @@ async function devPhase(browser) {
       await page.reload()
       await waitForListScreen(page)
       const s = await readState(page)
-      expectThat('7', s.cards.length === 0 && s.emptyText && s.alert === null, `[dev] 새로고침 후 카드 ${s.cards.length}개, "${EMPTY_TEXT}" 표시=${s.emptyText}`)
+      const cta = page.getByRole('button', { name: FIRST_SONG_CTA, exact: true })
+      const ctaVisible = (await cta.count()) === 1 && (await cta.isVisible())
+      expectThat(
+        '7',
+        s.cards.length === 0 && s.emptyText && s.alert === null && ctaVisible,
+        `[dev] 새로고침 후 카드 ${s.cards.length}개, "${EMPTY_TEXT}" 표시=${s.emptyText}, "${FIRST_SONG_CTA}" 버튼 보임=${ctaVisible}, ` +
+          `불러오기 문제 안내 ${s.alert === null ? '없음' : fmt(s.alert)}`,
+      )
       expectThat('7', songKeyWrites(s.log).length === 0 && s.raw === del.raw, `[dev] 새로고침 중 곡 키 쓰기 ${songKeyWrites(s.log).length}회, 저장값 유지=${s.raw === del.raw} (샘플 재주입 없음)`)
       await shot(page, '07-dev-empty-after-delete.png')
     })
@@ -902,6 +1097,7 @@ async function devPhase(browser) {
           s.initialRaw === c.raw && s.raw === c.raw && songKeyWrites(s.log).length === 0,
           `[dev ${c.label}] 원본 ${fmt(c.raw)} 바이트 그대로 보존=${s.raw === c.raw}, 로드 중 곡 키 쓰기 ${songKeyWrites(s.log).length}회(샘플 미주입)`,
         )
+        await expectLoadProblemFirst('8', `[dev ${c.label}]`, page)
         await shot(page, `08-dev-corrupted-${c.slug}.png`)
         const w = await page.evaluate(
           async ([id]) => {
@@ -968,6 +1164,104 @@ async function checkFirstVisitAndReload(page, first, label, getLoads) {
   )
 }
 
+/**
+ * E3: Phase 2 필수 UI가 있고 Phase 3·4 전용 UI가 없는지 본다(Phase 1의 'Phase 2~4 UI 부재'를 바꾼 검사).
+ * 샘플 두 곡 목록 → 샘플 1 뷰어 → 곡 수정 폼 → 취소 → 뷰어 → 목록 → 곡 추가 폼 → 취소 → 목록.
+ * 아무것도 입력·저장하지 않으므로 곡 키 쓰기 0회와 저장 원문 유지도 함께 본다.
+ */
+async function checkPhase2Ui(page) {
+  const id = 'E3'
+  const start = await readState(page)
+  const store = parseJson(start.raw)
+  const songsById = new Map((store?.songs ?? []).map((song) => [song.id, song]))
+  info(id, `Phase 3·4 낱말: ${PHASE34_WORDS.join(', ')} / 모양: ${PHASE34_SHAPES}`)
+
+  // 목록(정상, 샘플 2곡)
+  const list = await inspectUi(page)
+  const listIds = list.cards.map((c) => c.id)
+  const search = page.getByRole('searchbox', { name: SEARCH_NAME, exact: true })
+  const searchOk = (await search.count()) === 1 && (await search.isVisible())
+  expectThat(
+    id,
+    searchOk && sameArray(list.inputs.map((i) => `${i.name}/${i.kind}`), [`${SEARCH_NAME}/input:search`]),
+    `목록: 검색 입력 "${SEARCH_NAME}"(role searchbox, 보임=${searchOk}), 입력 요소 전체 ${fmt(list.inputs.map((i) => `${i.name}(${i.kind})`))}`,
+  )
+  const toggle = page.getByRole('button', { name: FAVORITES_ONLY_NAME, exact: true })
+  const toggleOk = (await toggle.count()) === 1 && (await toggle.isVisible())
+  const togglePressed = toggleOk ? await toggle.getAttribute('aria-pressed') : null
+  expectThat(id, toggleOk && togglePressed === 'false', `목록: "${FAVORITES_ONLY_NAME}" 토글(보임=${toggleOk}), aria-pressed="${togglePressed}"(꺼짐)`)
+  const add = page.getByRole('button', { name: ADD_SONG_NAME, exact: true })
+  const addOk = (await add.count()) === 1 && (await add.isVisible())
+  expectThat(id, addOk, `목록: "${ADD_SONG_NAME}" 버튼 보임=${addOk}`)
+  const stars = []
+  for (const cardId of listIds) {
+    const song = songsById.get(cardId)
+    const name = starName(song?.title ?? `(저장값에 없는 ID ${cardId})`)
+    const star = page.getByRole('button', { name, exact: true })
+    const count = await star.count()
+    stars.push({ name, count, pressed: count === 1 ? await star.getAttribute('aria-pressed') : null, expected: String(song?.isFavorite === true) })
+  }
+  const nested = list.cards.filter((c) => c.nested > 0)
+  expectThat(
+    id,
+    listIds.length === 2 && stars.every((s) => s.count === 1 && s.pressed === s.expected) && nested.length === 0,
+    `목록: 카드 ${listIds.length}개마다 별 버튼 — ${stars.map((s) => `"${s.name}" ${s.count}개, aria-pressed="${s.pressed}"(저장값 ${s.expected})`).join('; ')}; ` +
+      `카드 링크 안의 컨트롤 ${nested.length ? fmt(nested) : '없음(별은 링크 밖 형제)'}`,
+  )
+  const expectedListButtons = [FAVORITES_ONLY_NAME, ...stars.map((s) => s.name), ADD_SONG_NAME]
+  expectThat(
+    id,
+    sameArray(buttonNames(list), expectedListButtons),
+    `목록: 버튼 전체(문서 순서) ${fmt(buttonNames(list))} = 기대 ${fmt(expectedListButtons)}`,
+  )
+  expectPhase34Absent(id, '목록', list)
+  await shot(page, 'E3-list.png')
+
+  // 뷰어(목록에서 샘플 1 열기)
+  await page.getByRole('link', { name: new RegExp(SAMPLE1.title) }).click()
+  await page.getByRole('main', { name: '가사' }).waitFor()
+  const viewer = await inspectUi(page)
+  expectThat(
+    id,
+    viewer.hash === `#/song/${encodeURIComponent(SAMPLE1.id)}` &&
+      sameArray(buttonNames(viewer), VIEWER_BUTTONS) && viewer.buttons.every((b) => b.visible) && viewer.inputs.length === 0,
+    `뷰어(${viewer.hash}): 버튼(문서 순서) ${fmt(buttonNames(viewer))}, 모두 보임=${viewer.buttons.every((b) => b.visible)}, 입력 요소 ${viewer.inputs.length}개`,
+  )
+  const favorite = page.getByRole('button', { name: '즐겨찾기', exact: true })
+  const favoritePressed = (await favorite.count()) === 1 ? await favorite.getAttribute('aria-pressed') : null
+  const favoriteStored = String(songsById.get(SAMPLE1.id)?.isFavorite === true)
+  expectThat(id, favoritePressed === favoriteStored, `뷰어: "즐겨찾기" aria-pressed="${favoritePressed}"(저장값 ${favoriteStored})`)
+  expectPhase34Absent(id, '뷰어', viewer)
+  await shot(page, 'E3-viewer.png')
+
+  // 곡 수정 폼(뷰어에서) → 취소(변경 없음) → 뷰어 → 목록
+  await page.getByRole('button', { name: '곡 수정', exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: '곡 수정', exact: true }).waitFor()
+  await expectFormUi(id, page, '곡 수정 폼', `#/edit/${encodeURIComponent(SAMPLE1.id)}`)
+  await shot(page, 'E3-edit-form.png')
+  await page.getByRole('button', { name: '취소', exact: true }).click()
+  await page.getByRole('main', { name: '가사' }).waitFor()
+  const backToViewer = await inspectUi(page)
+  expectThat(id, backToViewer.hash === viewer.hash, `곡 수정 폼 "취소"(변경 없음) → 뷰어 ${backToViewer.hash}`)
+  await page.getByRole('button', { name: BACK_BUTTON_NAME, exact: true }).click()
+  await waitForListScreen(page)
+
+  // 곡 추가 폼(목록에서) → 취소(변경 없음) → 목록
+  await page.getByRole('button', { name: ADD_SONG_NAME, exact: true }).click()
+  await page.getByRole('heading', { level: 1, name: ADD_SONG_NAME, exact: true }).waitFor()
+  await expectFormUi(id, page, '곡 추가 폼', '#/new')
+  await shot(page, 'E3-new-form.png')
+  await page.getByRole('button', { name: '취소', exact: true }).click()
+  await waitForListScreen(page)
+  const end = await readState(page)
+  const writes = songKeyWrites(end.log.slice(start.log.length))
+  expectThat(
+    id,
+    (end.hash === '' || end.hash === '#/') && sameArray(cardIds(end), listIds) && writes.length === 0 && end.raw === start.raw,
+    `곡 추가 폼 "취소"(변경 없음) → 목록(주소 "${end.hash}", 카드 ${fmt(cardIds(end))}); E3 동안 곡 키 쓰기 ${writes.length}회, 저장 원문 유지=${end.raw === start.raw}`,
+  )
+}
+
 // ───────────────────────── 미리보기 단계: 5, 6, 7, 8, 11, E2~E6, 9, 10, E7 ─────────────────────────
 
 async function previewPhase(browser, chromium, precacheUrls) {
@@ -1007,21 +1301,8 @@ async function previewPhase(browser, chromium, precacheUrls) {
       expectThat('5', errs.consoleErrors.length === 0 && errs.pageErrors.length === 0, `콘솔 에러·페이지 예외: ${describeErrors(errs)}`)
       await guard('6', () => checkFirstVisitAndReload(page, first, 'preview', () => loads))
 
-      // E3: Phase 2~4 UI가 없는지(목록·뷰어)
-      await guard('E3', async () => {
-        const list = await readState(page)
-        expectThat('E3', list.inputs === 0 && list.buttons.length === 0, `목록 화면: 입력 요소 ${list.inputs}개, 버튼 ${fmt(list.buttons)}`)
-        await page.getByRole('link', { name: new RegExp(SAMPLE1.title) }).click()
-        await page.getByRole('main', { name: '가사' }).waitFor()
-        const viewer = await readState(page)
-        expectThat(
-          'E3',
-          viewer.inputs === 0 && sameArray(viewer.buttons, [BACK_BUTTON_NAME]),
-          `뷰어 화면: 입력 요소 ${viewer.inputs}개, 버튼 ${fmt(viewer.buttons)}(아이콘 버튼의 접근 가능한 이름 포함)`,
-        )
-        await page.goBack()
-        await waitForListScreen(page)
-      })
+      // E3: Phase 2 필수 UI가 있고 Phase 3·4 전용 UI가 없는지(목록 → 뷰어 → 곡 수정 폼 → 목록 → 곡 추가 폼 → 목록)
+      await guard('E3', () => checkPhase2Ui(page))
       await context.close()
     })
 
@@ -1041,7 +1322,28 @@ async function previewPhase(browser, chromium, precacheUrls) {
         s.cards.length === 0 && s.emptyText && songKeyWrites(s.log).length === 0 && s.raw === EMPTY_STORE_RAW,
         `[preview] 저장값 ${EMPTY_STORE_RAW} → 새로고침: 카드 ${s.cards.length}개, "${EMPTY_TEXT}" 표시=${s.emptyText}, 곡 키 쓰기 ${songKeyWrites(s.log).length}회`,
       )
+      const cta = page.getByRole('button', { name: FIRST_SONG_CTA, exact: true })
+      const ctaVisible = (await cta.count()) === 1 && (await cta.isVisible())
+      expectThat('7', ctaVisible && s.alert === null, `[preview] 0곡 화면: "${FIRST_SONG_CTA}" 버튼 보임=${ctaVisible}, 불러오기 문제 안내 ${s.alert === null ? '없음' : fmt(s.alert)}`)
       await shot(page, '07-preview-empty.png')
+      if (ctaVisible) {
+        // 등록 버튼이 실제로 곡 추가 폼을 여는지. 아무것도 입력하지 않고 취소하면 같은 0곡 화면으로 돌아오고 쓰기가 없어야 한다
+        await cta.click()
+        await page.getByRole('heading', { level: 1, name: ADD_SONG_NAME, exact: true }).waitFor()
+        const form = await inspectUi(page)
+        await page.getByRole('button', { name: '취소', exact: true }).click()
+        await waitForListScreen(page)
+        const after = await readState(page)
+        const ctaAgain = await page.getByRole('button', { name: FIRST_SONG_CTA, exact: true }).isVisible()
+        const writes = songKeyWrites(after.log)
+        expectThat(
+          '7',
+          form.hash === '#/new' && form.h1s.includes(ADD_SONG_NAME) && form.inputs.some((i) => i.name === FORM_INPUTS[0]) &&
+            after.cards.length === 0 && after.emptyText && ctaAgain && writes.length === 0 && after.raw === EMPTY_STORE_RAW,
+          `[preview] "${FIRST_SONG_CTA}" → 곡 추가 폼(주소 ${form.hash}, 제목 ${fmt(form.h1s)}, 입력 ${fmt(form.inputs.map((i) => i.name))}) → "취소"(변경 없음) → ` +
+            `0곡 화면(주소 "${after.hash}", 카드 ${after.cards.length}개, 등록 버튼 보임=${ctaAgain}), 곡 키 쓰기 ${writes.length}회, 저장값 유지=${after.raw === EMPTY_STORE_RAW}`,
+        )
+      }
       await context.close()
     })
 
@@ -1069,10 +1371,18 @@ async function previewPhase(browser, chromium, precacheUrls) {
           s.initialRaw === c.raw && s.raw === c.raw && songKeyWrites(s.log).length === 0,
           `[preview ${c.label}] 원본 바이트 그대로 보존=${s.raw === c.raw}, 로드 중 곡 키 쓰기 ${songKeyWrites(s.log).length}회(샘플 미주입)`,
         )
+        await expectLoadProblemFirst('8', `[preview ${c.label}]`, page)
         await shot(page, `08-preview-corrupted-${c.slug}.png`)
-        // 손상 상태에서 곡 주소로 바로 열어도 화면이 열리고 목록으로 돌아갈 수 있어야 한다
+        // 손상 상태에서 곡 주소로 바로 열어도 화면이 열리고(손상 안내, 곡 액션 없음) 목록으로 돌아갈 수 있어야 한다
         await page.goto(`${server.origin}/#/song/${SAMPLE1.id}`)
         await page.getByRole('heading', { name: NOT_FOUND_TEXT }).waitFor()
+        const missing = await inspectUi(page)
+        expectThat(
+          '8',
+          (missing.alerts[0] ?? '').startsWith(LOAD_PROBLEM_TITLE) && onlyBackButtons(missing),
+          `[preview ${c.label}] 곡 주소로 열기 → "${NOT_FOUND_TEXT}" + 손상 안내 ${fmt(`${(missing.alerts[0] ?? '없음').slice(0, 20)}…`)}, ` +
+            `버튼 ${fmt(buttonNames(missing))}(목록 복귀만)`,
+        )
         await page.getByRole('button', { name: BACK_BUTTON_NAME }).last().click()
         await waitForListScreen(page)
         const after = await readState(page)
@@ -1109,6 +1419,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         s.h1 === APP_NAME && s.cards === 0 && s.writes === 0 && errs.pageErrors.length === 0,
         `화면 열림(제목 "${s.h1}", 안내 "${s.alert ?? '없음'}"), 카드 ${s.cards}개, localStorage 쓰기 ${s.writes}회, 페이지 예외: ${describeErrors(errs)}`,
       )
+      await expectLoadProblemFirst('E6', '[getItem 예외]', page)
       await shot(page, 'E6-read-error.png')
       await context.close()
     })
@@ -1130,7 +1441,8 @@ async function previewPhase(browser, chromium, precacheUrls) {
       await shot(page, '11-viewer-sample1.png')
       await backViaHeader(page, 2)
 
-      // 긴 가사 곡을 저장소 형식대로 추가(앱 UI에는 추가 기능이 없으므로 localStorage에 직접 넣는다)
+      // 긴 가사 곡을 저장소 형식대로 추가한다. 여기서는 뷰어 스타일·스크롤만 보므로 곡 추가 폼을 거치지 않고
+      // localStorage에 직접 넣는다(폼으로 등록하는 실제 UI 흐름은 Phase 2 E2E가 맡는다)
       const now = Date.now()
       const longLines = []
       for (let i = 1; i <= 60; i += 1) longLines.push(`長い歌詞の${i}行目を歌う`, `나가이 카시노 ${i}교메오 우타우`, '')
@@ -1173,7 +1485,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         await main.evaluate((el) => (el.scrollTop = el.scrollHeight))
         method = '마우스 휠이 스크롤하지 않아 scrollTop 직접 설정'
       }
-      const m = await page.evaluate(() => {
+      const m = await page.evaluate((backName) => {
         const main = document.querySelector('main[aria-label="가사"]')
         const lyric = Array.from(main.querySelectorAll('*')).filter((el) => el.textContent.includes('E2E 마지막 줄')).at(-1)
         const text = lyric.firstChild
@@ -1183,9 +1495,22 @@ async function previewPhase(browser, chromium, precacheUrls) {
         range.setEnd(text, idx + 'E2E 마지막 줄'.length)
         const lastLine = range.getBoundingClientRect()
         const mainRect = main.getBoundingClientRect()
-        const button = document.querySelector('header button')
-        const b = button.getBoundingClientRect()
-        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2)
+        // 헤더에는 목록 복귀·즐겨찾기·수정·삭제 버튼이 있다. 첫 버튼이 아니라 이름이 '목록으로 돌아가기'인 버튼을 집는다
+        const measure = (el) => {
+          const r = el.getBoundingClientRect()
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+          return {
+            name: el.getAttribute('aria-label') || el.textContent.trim(),
+            top: Math.round(r.top),
+            bottom: Math.round(r.bottom),
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            hit: hit !== null && el.contains(hit),
+          }
+        }
+        const headerButtons = Array.from(document.querySelectorAll('header button'), measure)
+        const backs = headerButtons.filter((b) => b.name === backName)
+        const button = backs[0] ?? { top: -1, bottom: -1, width: 0, height: 0, hit: false }
         return {
           scrollTop: Math.round(main.scrollTop),
           scrollHeight: main.scrollHeight,
@@ -1197,10 +1522,11 @@ async function previewPhase(browser, chromium, precacheUrls) {
           docScrollY: window.scrollY,
           docScrollable: document.scrollingElement.scrollHeight > window.innerHeight + 1,
           horizontalOverflow: main.scrollWidth > main.clientWidth || document.documentElement.scrollWidth > window.innerWidth,
-          button: { top: Math.round(b.top), bottom: Math.round(b.bottom), width: Math.round(b.width), height: Math.round(b.height) },
-          buttonHit: hit !== null && button.contains(hit),
+          backCount: backs.length,
+          button,
+          headerButtons,
         }
-      })
+      }, BACK_BUTTON_NAME)
       expectThat(
         '11',
         m.scrollTop > 0 && m.atBottom && m.lastLineVisible && m.docScrollY === 0 && !m.docScrollable,
@@ -1208,14 +1534,21 @@ async function previewPhase(browser, chromium, precacheUrls) {
           `마지막 줄 보임=${m.lastLineVisible}(top ${m.lastLineTop} ≤ 본문 하단 ${m.mainBottom}), 문서 스크롤 ${m.docScrollY}·문서 넘침=${m.docScrollable}`,
       )
       expectThat('11', !m.horizontalOverflow, `공백 없는 긴 문자열 줄바꿈: 가로 넘침=${m.horizontalOverflow}`)
+      const usable = (b) => b.hit && b.top >= 0 && b.bottom <= MOBILE.viewport.height && b.width >= 44 && b.height >= 44
       expectThat(
         '11',
-        m.buttonHit && m.button.top >= 0 && m.button.bottom <= MOBILE.viewport.height && m.button.width >= 44 && m.button.height >= 44,
-        `스크롤 후 뒤로 버튼 화면 안(y ${m.button.top}~${m.button.bottom}, ${m.button.width}x${m.button.height}px), 가려지지 않음=${m.buttonHit}`,
+        m.backCount === 1 && usable(m.button),
+        `스크롤 후 헤더의 "${BACK_BUTTON_NAME}" 버튼 ${m.backCount}개: 화면 안(y ${m.button.top}~${m.button.bottom}, ${m.button.width}x${m.button.height}px), 가려지지 않음=${m.button.hit}`,
+      )
+      expectThat(
+        '11',
+        m.headerButtons.length > 0 && m.headerButtons.every(usable),
+        `스크롤 후 헤더 버튼 ${m.headerButtons.length}개 모두 화면 안·44px 이상·가려지지 않음: ` +
+          m.headerButtons.map((b) => `"${b.name}" y ${b.top}~${b.bottom} ${b.width}x${b.height}px 가려지지 않음=${b.hit}`).join('; '),
       )
       await shot(page, '11-long-song-scrolled.png')
       const back = await backViaHeader(page, 3)
-      expectThat('11', back.ok, `스크롤한 상태에서 뒤로 버튼 클릭 → 목록(카드 ${back.state.cards.length}개, 주소 "${back.state.hash}")`)
+      expectThat('11', back.ok, `스크롤한 상태에서 "${BACK_BUTTON_NAME}" 버튼 클릭 → 목록(카드 ${back.state.cards.length}개, 주소 "${back.state.hash}")`)
       await shot(page, '11-after-back.png')
       const errs = shared.errorsIn(['preview-viewer'])
       expectThat('11', errs.consoleErrors.length === 0 && errs.pageErrors.length === 0, `콘솔 에러·페이지 예외: ${describeErrors(errs)}`)
@@ -1227,20 +1560,31 @@ async function previewPhase(browser, chromium, precacheUrls) {
       const context = await newMobileContext(browser)
       const page = await newPage(context, shared, 'preview-invalid-id')
       shared.phase = 'preview-invalid-id'
+      // 없는 곡 뷰어: 곡이 없으므로 즐겨찾기·수정·삭제 없이 목록 복귀 버튼만, 저장소는 정상이라 불러오기 문제 안내도 없다
+      const describeMissing = (ui) => `버튼 ${fmt(buttonNames(ui))}, 알림 ${ui.alerts.length}개`
       await page.goto(`${server.origin}/#/song/no-such-song`)
       await page.getByRole('heading', { name: NOT_FOUND_TEXT }).waitFor()
       await shot(page, 'E2-invalid-id.png')
-      const buttons = await page.getByRole('button', { name: BACK_BUTTON_NAME }).count()
-      await page.getByRole('button', { name: BACK_BUTTON_NAME }).first().click()
+      const missing1 = await inspectUi(page)
+      await page.getByRole('button', { name: BACK_BUTTON_NAME, exact: true }).first().click()
       await waitForListScreen(page)
       const s1 = await readState(page)
-      expectThat('E2', s1.cards.length === 2 && s1.hash === '#/', `#/song/no-such-song → "${NOT_FOUND_TEXT}"(뒤로 버튼 ${buttons}개) → 헤더 버튼 → 목록(주소 "${s1.hash}", 카드 ${s1.cards.length}개)`)
+      expectThat(
+        'E2',
+        onlyBackButtons(missing1) && missing1.alerts.length === 0 && s1.cards.length === 2 && s1.hash === '#/',
+        `#/song/no-such-song → "${NOT_FOUND_TEXT}"(${describeMissing(missing1)}) → 헤더 버튼 → 목록(주소 "${s1.hash}", 카드 ${s1.cards.length}개)`,
+      )
       await page.goto(`${server.origin}/#/song/%E0%A4%A`)
       await page.getByRole('heading', { name: NOT_FOUND_TEXT }).waitFor()
-      await page.getByRole('button', { name: BACK_BUTTON_NAME }).last().click()
+      const missing2 = await inspectUi(page)
+      await page.getByRole('button', { name: BACK_BUTTON_NAME, exact: true }).last().click()
       await waitForListScreen(page)
       const s2 = await readState(page)
-      expectThat('E2', s2.cards.length === 2, `잘못 인코딩된 주소(#/song/%E0%A4%A) → 안내 → 본문 버튼 → 목록(카드 ${s2.cards.length}개)`)
+      expectThat(
+        'E2',
+        onlyBackButtons(missing2) && missing2.alerts.length === 0 && s2.cards.length === 2,
+        `잘못 인코딩된 주소(#/song/%E0%A4%A) → 안내(${describeMissing(missing2)}) → 본문 버튼 → 목록(카드 ${s2.cards.length}개)`,
+      )
       const errs = shared.errorsIn(['preview-invalid-id'])
       expectThat('E2', errs.consoleErrors.length === 0 && errs.pageErrors.length === 0, `콘솔 에러·페이지 예외: ${describeErrors(errs)}`)
       await context.close()
@@ -1283,37 +1627,79 @@ async function previewPhase(browser, chromium, precacheUrls) {
       }
     })
 
-    // E5: 키보드 선택
+    // E5: 키보드 조작. Phase 1은 'Tab을 최대 10번 눌러 카드에 닿으면 통과, 뷰어에서 Shift+Tab 한 번이면 뒤로 버튼'이었다.
+    // Phase 2 화면에는 카드 앞(검색창·즐겨찾기만 보기)과 가사 앞(헤더 버튼 네 개)에 컨트롤이 늘어, 거치는 순서를 그대로 단언한다
     await guard('E5', async () => {
       const context = await newMobileContext(browser)
-      const page = await newPage(context, shared, 'preview-keyboard')
-      shared.phase = 'preview-keyboard'
-      await page.goto(`${server.origin}/`)
-      await waitForListScreen(page)
-      let focusedId = null
-      for (let i = 0; i < 10 && !focusedId; i += 1) {
-        await page.keyboard.press('Tab')
-        focusedId = await page.evaluate(() => {
-          const el = document.activeElement
-          return el?.matches('a[href^="#/song/"]') ? el.dataset.songId ?? el.getAttribute('href') : null
-        })
+      try {
+        const page = await newPage(context, shared, 'preview-keyboard')
+        shared.phase = 'preview-keyboard'
+        await page.goto(`${server.origin}/`)
+        await waitForListScreen(page)
+        const firstCardId = (await readState(page)).cards[0]?.id ?? null
+        const describeStop = (a) => (a.cardId !== null ? `카드 ${a.cardId}` : a.name ? `"${a.name}"` : `<${a.tag}>`)
+
+        // 목록: 문서 처음에서 Tab → 곡 검색 → 즐겨찾기만 보기 → 첫 카드
+        const stops = []
+        let focusedId = null
+        for (let i = 0; i < MAX_TAB_PRESSES && focusedId === null; i += 1) {
+          await page.keyboard.press('Tab')
+          const { active } = await inspectUi(page)
+          if (active.cardId !== null) focusedId = active.cardId
+          else stops.push(active)
+        }
+        expectThat(
+          'E5',
+          focusedId !== null && focusedId === firstCardId && sameArray(stops.map((a) => a.name), LIST_TAB_STOPS),
+          `목록 Tab 순서: ${[...stops.map(describeStop), focusedId !== null ? `카드 ${focusedId}` : `(${MAX_TAB_PRESSES}번 안에 카드 없음)`].join(' → ')} ` +
+            `(기대: ${LIST_TAB_STOPS.map((n) => `"${n}"`).join(' → ')} → 첫 카드 ${firstCardId})`,
+        )
+        if (focusedId === null) {
+          blocked('E5', `Tab ${MAX_TAB_PRESSES}번 안에 카드에 닿지 않아 이후 단계(Enter로 열기·Shift+Tab·복귀)를 실행하지 않음`)
+          return
+        }
+
+        // Enter → 뷰어, 포커스는 가사 본문
+        await page.keyboard.press('Enter')
+        await page.getByRole('main', { name: '가사' }).waitFor()
+        const opened = await inspectUi(page)
+        expectThat(
+          'E5',
+          opened.hash === `#/song/${encodeURIComponent(focusedId)}` && opened.active.isLyrics,
+          `Enter → 뷰어 ${opened.hash}, 포커스 ${describeStop(opened.active)}(가사 본문=${opened.active.isLyrics})`,
+        )
+
+        // 가사 본문에서 Shift+Tab → 곡 삭제 → 곡 수정 → 즐겨찾기 → 목록으로 돌아가기
+        const backStops = []
+        for (let i = 0; i < VIEWER_SHIFT_TAB_STOPS.length; i += 1) {
+          await page.keyboard.press('Shift+Tab')
+          backStops.push((await inspectUi(page)).active)
+        }
+        expectThat(
+          'E5',
+          sameArray(backStops.map((a) => a.name), VIEWER_SHIFT_TAB_STOPS),
+          `뷰어 가사 본문에서 Shift+Tab ${backStops.length}회: ${backStops.map(describeStop).join(' → ')} ` +
+            `(기대: ${VIEWER_SHIFT_TAB_STOPS.map((n) => `"${n}"`).join(' → ')})`,
+        )
+        // 다른 버튼(곡 삭제 등)에서 Enter를 누르지 않도록, 포커스가 '목록으로 돌아가기'에 있을 때만 누른다
+        const last = backStops.at(-1)
+        if (last?.name !== BACK_BUTTON_NAME) {
+          blocked('E5', `포커스가 "${BACK_BUTTON_NAME}"가 아니라 ${last ? describeStop(last) : '(없음)'}에 있어 Enter 복귀 단계를 실행하지 않음`)
+          return
+        }
+
+        // Enter → 목록, 열었던 카드로 포커스 복귀
+        await page.keyboard.press('Enter')
+        await waitForListScreen(page)
+        const returned = await inspectUi(page)
+        expectThat(
+          'E5',
+          (returned.hash === '' || returned.hash === '#/') && returned.active.cardId === focusedId,
+          `"${BACK_BUTTON_NAME}"에서 Enter → 목록(주소 "${returned.hash}"), 포커스 복귀 ${describeStop(returned.active)}(기대 카드 ${focusedId})`,
+        )
+      } finally {
+        await context.close()
       }
-      if (!expectThat('E5', focusedId !== null, `Tab으로 카드 포커스: ${focusedId}`)) return
-      await page.keyboard.press('Enter')
-      await page.getByRole('main', { name: '가사' }).waitFor()
-      const opened = await page.evaluate(() => ({ hash: location.hash, active: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName }))
-      expectThat('E5', opened.hash === `#/song/${encodeURIComponent(focusedId)}`, `Enter → 뷰어 ${opened.hash}, 포커스 "${opened.active}"`)
-      await page.keyboard.press('Shift+Tab')
-      const onBack = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))
-      await page.keyboard.press('Enter')
-      await waitForListScreen(page)
-      const back = await page.evaluate(() => ({ hash: location.hash, focused: document.activeElement?.dataset?.songId ?? null }))
-      expectThat(
-        'E5',
-        onBack === BACK_BUTTON_NAME && back.focused === focusedId,
-        `Shift+Tab → "${onBack}" → Enter → 목록(주소 "${back.hash}"), 포커스 복귀 카드 ${back.focused}`,
-      )
-      await context.close()
     })
 
     // E7 준비: 유지되는 브라우저 프로필에서 온라인 첫 방문(서비스 워커 설치) 후 닫는다.

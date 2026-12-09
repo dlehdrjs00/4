@@ -1,0 +1,904 @@
+/**
+ * 곡 폼 화면(SongFormPage) 테스트 (vitest + jsdom).
+ * - 실제 저장소(localStorage)와 라우터를 그대로 쓰고, 화면은 실제 입력 이벤트로 조작한다.
+ *   App 없이 폼 화면만 마운트하므로 저장에 성공해도 화면이 바뀌지 않는다. 이동은 location·history로 확인하고,
+ *   같은 폼에 연달아 제출하는 경우(중복 탭·Enter 연타가 다시 그려지기 전에 들어온 경우)를 그대로 재현할 수 있다.
+ * - 라우터는 모듈 상태(확정 항목·차단)를 가지므로 테스트마다 시작 주소를 정한 뒤 모듈을 새로 불러온다(vi.resetModules).
+ * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView는 최소 동작으로 채운다. 대화상자의 실제 모달 동작·포커스,
+ *   브라우저 뒤로가기 차단, 레이아웃(320px·sticky 헤더)은 실제 Chromium 브라우저 확인으로 넘긴다.
+ * - 보이지 않는 문자는 소스에 실제 문자 대신 \u{XXXX} 이스케이프로 적는다.
+ */
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import type { Root } from 'react-dom/client'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Song } from '../src/types/song.ts'
+import type { SongFormPageProps } from '../src/pages/SongFormPage.tsx'
+
+type PageModule = typeof import('../src/pages/SongFormPage.tsx')
+type StorageModule = typeof import('../src/storage/songStorage.ts')
+
+const SONGS_KEY = 'karaoke.songs.v1'
+const LEAVE_MESSAGE = '작성 중인 내용이 사라집니다. 나가시겠습니까?'
+
+/** CRLF 가사·앞뒤 공백 제목을 가진 저장 곡(가사 외 필드만 고쳤을 때 원문 보존 확인용) */
+const SONG_A: Song = {
+  id: 'song-a',
+  title: '  유리별 ',
+  artist: 'Haru',
+  tjNumber: '00123',
+  kyNumber: '53001',
+  lyrics: 'ガラスの星\r\n가라스노 호시\r\n\r\n  들여쓴 줄  ',
+  isFavorite: true,
+  createdAt: 1000,
+  updatedAt: 2000,
+}
+const SONG_B: Song = {
+  id: 'song-b',
+  title: '새벽길',
+  artist: '미오',
+  tjNumber: '81128',
+  lyrics: '새벽 길을 걸어',
+  isFavorite: false,
+  createdAt: 1500,
+  updatedAt: 1500,
+}
+
+/** QA 02 신규 등록 값: 가수 없음, 앞자리 0 번호, 들여쓰기·빈 줄·일한 혼합·앞뒤 공백 가사 */
+const NEW_LYRICS = '  夜に駆ける\n  요루니 카케루\n\n\n沈むように溶けてゆくように\n시즈무 요오니 토케테 유쿠 요오니  \n'
+
+let Page: PageModule['default']
+let storage: StorageModule
+let root: Root | null = null
+let container: HTMLElement | null = null
+
+const originalLocalStorage = Object.getOwnPropertyDescriptor(window, 'localStorage')
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close')
+const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+
+beforeAll(() => {
+  // jsdom에는 없다. 대화상자가 열리고 닫히는 것(open 속성)만 흉내 낸다
+  HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  HTMLDialogElement.prototype.close = function close(this: HTMLDialogElement) {
+    this.removeAttribute('open')
+  }
+  Element.prototype.scrollIntoView = function scrollIntoView() {}
+})
+
+afterAll(() => {
+  for (const [target, key, descriptor] of [
+    [HTMLDialogElement.prototype, 'showModal', originalShowModal],
+    [HTMLDialogElement.prototype, 'close', originalClose],
+    [Element.prototype, 'scrollIntoView', originalScrollIntoView],
+  ] as const) {
+    if (descriptor) Object.defineProperty(target, key, descriptor)
+    else delete (target as unknown as Record<string, unknown>)[key]
+  }
+})
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  localStorage.clear()
+})
+
+afterEach(async () => {
+  const mounted = root
+  if (mounted) {
+    await act(async () => {
+      mounted.unmount()
+    })
+  }
+  root = null
+  container?.remove()
+  container = null
+  vi.restoreAllMocks()
+  if (originalLocalStorage) Object.defineProperty(window, 'localStorage', originalLocalStorage)
+  localStorage.clear()
+  await settle()
+  vi.unstubAllGlobals()
+})
+
+// ---------------------------------------------------------------------------
+// 도우미
+// ---------------------------------------------------------------------------
+
+/** jsdom의 남은 작업(history.back 이동 등)을 처리한다 */
+async function settle(ticks = 12): Promise<void> {
+  await act(async () => {
+    for (let i = 0; i < ticks; i += 1) await new Promise<void>((resolve) => setImmediate(resolve))
+  })
+}
+
+/**
+ * 시작 히스토리를 만들고 모듈을 새로 불러온다.
+ * entries의 마지막이 현재 항목이다(앞 항목은 뒤로가기로 돌아갈 곳).
+ */
+async function start(entries: { hash: string; state: Record<string, unknown> | null }[]): Promise<void> {
+  const [first, ...rest] = entries
+  window.history.replaceState(first.state, '', first.hash)
+  for (const entry of rest) window.history.pushState(entry.state, '', entry.hash)
+  vi.resetModules()
+  // 라우터 모듈 상태는 폼을 새로 불러오며 초기화되고, 저장소는 폼이 쓰는 것과 같은 인스턴스를 쓰도록 함께 불러온다
+  const [pageModule, storageModule] = await Promise.all([
+    import('../src/pages/SongFormPage.tsx'),
+    import('../src/storage/songStorage.ts'),
+  ])
+  Page = pageModule.default
+  storage = storageModule
+}
+
+async function mount(props: SongFormPageProps): Promise<void> {
+  const element = document.createElement('div')
+  document.body.append(element)
+  container = element
+  const created = createRoot(element)
+  root = created
+  await act(async () => {
+    created.render(createElement(Page, props))
+  })
+}
+
+/** 주소로 바로 연 신규 폼 */
+async function openNewDirect(): Promise<void> {
+  await start([{ hash: '#/new', state: null }])
+  await mount({ mode: 'new' })
+}
+
+/** 목록에서 연 신규 폼(앞 항목이 목록) */
+async function openNewFromList(): Promise<void> {
+  await start([
+    { hash: '#/', state: { idx: 0 } },
+    { hash: '#/new', state: { idx: 1, fromList: true } },
+  ])
+  await mount({ mode: 'new' })
+}
+
+/** 뷰어에서 연 수정 폼(앞 항목이 그 곡의 뷰어) */
+async function openEditFromViewer(id: string): Promise<void> {
+  await start([
+    { hash: '#/song/' + encodeURIComponent(id), state: { idx: 0, fromList: true } },
+    { hash: '#/edit/' + encodeURIComponent(id), state: { idx: 1, fromViewer: true } },
+  ])
+  await mount({ mode: 'edit', songId: id })
+}
+
+/** 주소로 바로 연 수정 폼 */
+async function openEditDirect(id: string): Promise<void> {
+  await start([{ hash: '#/edit/' + encodeURIComponent(id), state: null }])
+  await mount({ mode: 'edit', songId: id })
+}
+
+function seed(songs: Song[]): string {
+  const raw = JSON.stringify({ initialized: true, songs })
+  localStorage.setItem(SONGS_KEY, raw)
+  return raw
+}
+
+function rawSongs(): string | null {
+  return localStorage.getItem(SONGS_KEY)
+}
+
+function storedSongs(): Song[] {
+  const raw = rawSongs()
+  if (raw === null) throw new Error('저장값 없음')
+  return (JSON.parse(raw) as { songs: Song[] }).songs
+}
+
+function scope(): HTMLElement {
+  if (!container) throw new Error('mount() 먼저')
+  return container
+}
+
+/** 레이블 문구가 정확히 같은 입력 요소 */
+function field(label: string): HTMLInputElement | HTMLTextAreaElement {
+  const labels = Array.from(scope().querySelectorAll('label')).filter((el) => el.textContent === label)
+  expect(labels, `레이블 '${label}'`).toHaveLength(1)
+  const control = labels[0].control
+  if (!(control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement)) {
+    throw new Error(`레이블 '${label}'에 연결된 입력 요소 없음`)
+  }
+  return control
+}
+
+/** 보이는 이름이 정확히 같은 버튼들(대화상자 포함, 문서 전체) */
+function buttons(name: string): HTMLButtonElement[] {
+  return Array.from(document.querySelectorAll('button')).filter((el) => el.textContent?.trim() === name)
+}
+
+function button(name: string): HTMLButtonElement {
+  const found = buttons(name)
+  expect(found, `버튼 '${name}'`).toHaveLength(1)
+  return found[0]
+}
+
+function alerts(): HTMLElement[] {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="alert"]'))
+}
+
+function openDialog(): HTMLDialogElement | null {
+  return document.querySelector('dialog[open]')
+}
+
+/** 실제 입력처럼 값을 넣는다(React가 보는 input 이벤트) */
+async function type(label: string, value: string): Promise<void> {
+  const el = field(label)
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  if (!setter) throw new Error('value setter 없음')
+  await act(async () => {
+    setter.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+/** 실제 클릭처럼 포커스를 옮긴 뒤 누른다(jsdom의 click()은 포커스를 옮기지 않는다) */
+async function click(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    el.focus()
+    el.click()
+  })
+}
+
+async function save(): Promise<void> {
+  await click(button('저장'))
+}
+
+/** 다섯 필드의 화면 값 */
+function screenValues() {
+  return {
+    title: field('곡 제목').value,
+    artist: field('가수').value,
+    tjNumber: field('TJ 번호').value,
+    kyNumber: field('금영(KY) 번호').value,
+    lyrics: field('가사').value,
+  }
+}
+
+function setItemSpy() {
+  return vi.spyOn(Storage.prototype, 'setItem')
+}
+
+/** 이후의 localStorage 접근이 모두 예외를 던지게 한다(사생활 보호 모드 등) */
+function blockLocalStorage(): void {
+  Object.defineProperty(window, 'localStorage', {
+    configurable: true,
+    get() {
+      throw new DOMException('denied', 'SecurityError')
+    },
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 들어올 때
+// ---------------------------------------------------------------------------
+
+describe('들어올 때', () => {
+  it('신규: 레이블이 있는 다섯 입력, 헤더의 취소·h1·저장, 문서 제목, 제목 입력에 포커스', async () => {
+    await openNewDirect()
+
+    const header = scope().querySelector('header')
+    expect(header?.querySelector('h1')?.textContent).toBe('곡 추가')
+    expect(document.title).toBe('곡 추가 - 노래방 가사')
+    expect(screenValues()).toEqual({ title: '', artist: '', tjNumber: '', kyNumber: '', lyrics: '' })
+
+    // 제목·가사만 필수(aria-required). 네이티브 required 대신 noValidate + 인라인 오류
+    expect(field('곡 제목').getAttribute('aria-required')).toBe('true')
+    expect(field('가사').getAttribute('aria-required')).toBe('true')
+    for (const label of ['가수', 'TJ 번호', '금영(KY) 번호']) {
+      expect(field(label).hasAttribute('aria-required')).toBe(false)
+    }
+    for (const label of ['곡 제목', '가수', 'TJ 번호', '금영(KY) 번호', '가사']) {
+      expect(field(label).required).toBe(false)
+    }
+    const form = scope().querySelector('form')
+    expect(form?.noValidate).toBe(true)
+
+    // 번호: type="text" + 숫자 키패드, pattern 없음(값은 문자열 그대로)
+    for (const label of ['TJ 번호', '금영(KY) 번호']) {
+      const input = field(label)
+      expect(input).toBeInstanceOf(HTMLInputElement)
+      expect((input as HTMLInputElement).type).toBe('text')
+      expect(input.inputMode).toBe('numeric')
+      expect(input.hasAttribute('pattern')).toBe(false)
+    }
+    expect(field('가사')).toBeInstanceOf(HTMLTextAreaElement)
+
+    // 헤더 버튼: 취소(type=button), 저장(type=submit, form 속성으로 폼과 연결)
+    const cancel = button('취소')
+    const submit = button('저장')
+    expect(header?.contains(cancel) && header.contains(submit)).toBe(true)
+    expect(cancel.type).toBe('button')
+    expect(submit.type).toBe('submit')
+    expect(submit.form).toBe(form)
+    expect(submit.disabled).toBe(false)
+
+    expect(alerts()).toHaveLength(0)
+    expect(document.activeElement).toBe(field('곡 제목'))
+  })
+
+  it('수정: 저장된 원문으로 채운다(앞뒤 공백 그대로, CRLF 가사는 textarea가 LF로 보여 준다)', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+
+    expect(scope().querySelector('header h1')?.textContent).toBe('곡 수정')
+    expect(document.title).toBe('곡 수정 - 노래방 가사')
+    expect(screenValues()).toEqual({
+      title: '  유리별 ',
+      artist: 'Haru',
+      tjNumber: '00123',
+      kyNumber: '53001',
+      lyrics: 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  ',
+    })
+    expect(alerts()).toHaveLength(0)
+  })
+
+  it('수정: 없는 곡이면 곡을 찾을 수 없어요와 목록 복귀 버튼 하나만(폼·취소·저장 없음), 누르면 목록', async () => {
+    seed([SONG_B])
+    const write = setItemSpy()
+    await openEditDirect('gone')
+
+    expect(scope().textContent).toContain('곡을 찾을 수 없어요')
+    expect(scope().querySelector('form')).toBeNull()
+    expect(buttons('저장')).toHaveLength(0)
+    expect(buttons('취소')).toHaveLength(0)
+    expect(scope().querySelector('header h1')?.textContent).toBe('곡 수정')
+    expect(alerts()).toHaveLength(0)
+
+    await click(button('목록으로 돌아가기'))
+    expect(window.location.hash).toBe('#/')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['신규', 'new', '깨진 JSON', '{"initialized":tr'],
+    ['수정', 'edit', '깨진 JSON', '{"initialized":tr'],
+    [
+      '신규',
+      'new',
+      '정상 곡 + 공백 제목 곡',
+      JSON.stringify({ initialized: true, songs: [SONG_A, { ...SONG_B, title: ' \u{3164} ' }] }),
+    ],
+    [
+      '수정',
+      'edit',
+      '정상 곡 + 공백 가사 곡',
+      JSON.stringify({ initialized: true, songs: [SONG_A, { ...SONG_B, lyrics: '\n\u{200B}\n' }] }),
+    ],
+  ])('%s 폼: 저장값이 손상(%s, %s)이면 손상 안내와 목록 복귀만 보이고 원문은 그대로다', async (_label, mode, _kind, raw) => {
+    localStorage.setItem(SONGS_KEY, raw)
+    const write = setItemSpy()
+    if (mode === 'new') await openNewDirect()
+    else await openEditDirect('song-a')
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('저장된 곡을 불러오지 못했어요')
+    expect(shown[0].textContent).toContain('손상')
+    expect(scope().querySelector('form')).toBeNull()
+    expect(buttons('저장')).toHaveLength(0)
+    expect(buttons('목록으로 돌아가기')).toHaveLength(1)
+    expect(scope().querySelector('header h1')?.textContent).toBe(mode === 'new' ? '곡 추가' : '곡 수정')
+    expect(rawSongs()).toBe(raw)
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('저장소에 접근할 수 없으면 접근 불가 안내만 보인다', async () => {
+    blockLocalStorage()
+    await openNewDirect()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('저장소에 접근할 수 없어요')
+    expect(scope().querySelector('form')).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 필수값 검사
+// ---------------------------------------------------------------------------
+
+describe('필수값 검사(QA 03)', () => {
+  it.each([
+    { name: '제목만 비움', title: '', lyrics: '가사 한 줄', expectTitle: true, expectLyrics: false },
+    { name: '가사만 공백', title: '제목', lyrics: '   \n\t\n\u{3000} ', expectTitle: false, expectLyrics: true },
+    { name: '둘 다 비움', title: '', lyrics: '', expectTitle: true, expectLyrics: true },
+    {
+      name: '보이지 않는 문자만',
+      title: '\u{200B}\u{3164}\u{FEFF}',
+      lyrics: '\u{2060}\n\u{FFA0}\u{00AD}',
+      expectTitle: true,
+      expectLyrics: true,
+    },
+    {
+      name: '가사만 보이지 않는 문자',
+      title: '제목',
+      lyrics: '\u{200B}\u{200D}',
+      expectTitle: false,
+      expectLyrics: true,
+    },
+  ])('$name: 해당 필드 아래 오류(aria-invalid·aria-describedby), 첫 오류로 포커스, 쓰기 0회', async (c) => {
+    seed([SONG_B])
+    await openNewDirect()
+    await type('곡 제목', c.title)
+    await type('가사', c.lyrics)
+    const before = rawSongs()
+    const write = setItemSpy()
+
+    await save()
+
+    const expectations = [
+      ['곡 제목', c.expectTitle, '곡 제목을 입력해 주세요.'],
+      ['가사', c.expectLyrics, '가사를 입력해 주세요.'],
+    ] as const
+    for (const [label, invalid, message] of expectations) {
+      const input = field(label)
+      if (invalid) {
+        expect(input.getAttribute('aria-invalid')).toBe('true')
+        const describedBy = input.getAttribute('aria-describedby')
+        expect(describedBy).toBeTruthy()
+        expect(document.getElementById(describedBy ?? '')?.textContent).toBe(message)
+      } else {
+        expect(input.hasAttribute('aria-invalid')).toBe(false)
+        expect(input.hasAttribute('aria-describedby')).toBe(false)
+        expect(scope().textContent).not.toContain(message)
+      }
+    }
+    expect(document.activeElement).toBe(field(c.expectTitle ? '곡 제목' : '가사'))
+    // 입력값은 고치지 않는다(트림한 값을 다시 써 넣지 않음)
+    expect(field('곡 제목').value).toBe(c.title)
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(before)
+    expect(window.location.hash).toBe('#/new')
+    // 필드 오류는 role=alert가 아니다(저장 실패 안내와 손상 안내만 alert)
+    expect(alerts()).toHaveLength(0)
+    expect(button('저장').disabled).toBe(false)
+  })
+
+  it('오류가 난 필드는 값을 채우면 오류가 사라지고, 일본어·이모지 입력은 저장된다', async () => {
+    seed([SONG_B])
+    await openNewDirect()
+    await save()
+    expect(scope().textContent).toContain('곡 제목을 입력해 주세요.')
+    expect(scope().textContent).toContain('가사를 입력해 주세요.')
+
+    await type('곡 제목', '夜に駆ける 🌙')
+    expect(scope().textContent).not.toContain('곡 제목을 입력해 주세요.')
+    expect(field('곡 제목').hasAttribute('aria-invalid')).toBe(false)
+    expect(scope().textContent).toContain('가사를 입력해 주세요.')
+
+    await type('가사', '沈むように🎤\n시즈무 요오니')
+    expect(scope().textContent).not.toContain('가사를 입력해 주세요.')
+
+    await save()
+    const created = storedSongs().find((song) => song.title === '夜に駆ける 🌙')
+    expect(created?.lyrics).toBe('沈むように🎤\n시즈무 요오니')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 저장
+// ---------------------------------------------------------------------------
+
+describe('저장', () => {
+  it('QA 02 신규 등록: 원문 그대로(가수 없음, 00123·00541, 들여쓰기·빈 줄·일한 혼합) 저장하고 반환된 ID의 뷰어로 간다', async () => {
+    seed([SONG_B])
+    await openNewFromList()
+    const lengthBefore = window.history.length
+    await type('곡 제목', ' 夜に駆ける ')
+    await type('TJ 번호', '00123')
+    await type('금영(KY) 번호', '00541')
+    await type('가사', NEW_LYRICS)
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).toHaveBeenCalledTimes(1)
+    const songs = storedSongs()
+    expect(songs).toHaveLength(2)
+    expect(songs[0]).toEqual(SONG_B)
+    const created = songs[1]
+    expect(created).toMatchObject({
+      title: ' 夜に駆ける ',
+      artist: '',
+      tjNumber: '00123',
+      kyNumber: '00541',
+      lyrics: NEW_LYRICS,
+      isFavorite: false,
+    })
+    expect(created.createdAt).toBe(created.updatedAt)
+    // 반환된 ID의 뷰어. 폼 항목을 바꿔 쓰므로(히스토리 길이 그대로) 뒤로가기는 폼이 아니라 목록으로 간다
+    expect(window.location.hash).toBe('#/song/' + encodeURIComponent(created.id))
+    expect(window.history.state).toEqual({ idx: 1, fromList: true })
+    expect(window.history.length).toBe(lengthBefore)
+    expect(alerts()).toHaveLength(0)
+  })
+
+  it('첫 실행(저장값 없음)에서 신규 저장하면 샘플 두 곡과 함께 한 번에 기록한다', async () => {
+    await openNewDirect()
+    await type('곡 제목', '첫 곡')
+    await type('가사', '첫 가사')
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).toHaveBeenCalledTimes(1)
+    const songs = storedSongs()
+    expect(songs.map((song) => song.title)).toEqual(['종이달 산책', '파란 우산', '첫 곡'])
+  })
+
+  it('연속 제출(저장 연타·Enter 연타가 다시 그려지기 전에 들어와도)은 신규 1건', async () => {
+    seed([SONG_B])
+    await openNewDirect()
+    await type('곡 제목', '한 번만')
+    await type('가사', '한 번만 저장')
+    const write = setItemSpy()
+    const submit = button('저장')
+    const form = scope().querySelector('form')
+    if (!form) throw new Error('form 없음')
+
+    // 한 작업 안에서 연달아(다시 그리기 전에) 들어온 제출
+    await act(async () => {
+      submit.click()
+      submit.click()
+      form.requestSubmit()
+    })
+    // 다시 그린 뒤에 들어온 제출(화면이 아직 남아 있는 경우)
+    await save()
+    await act(async () => {
+      form.requestSubmit()
+    })
+
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(storedSongs().filter((song) => song.title === '한 번만')).toHaveLength(1)
+  })
+
+  it('수정: 가수·번호를 지우면 가수 ""·번호 속성 없음, 같은 ID·생성 시각·별 유지, 수정 시각 증가, 원래 뷰어로 돌아간다', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    await type('가수', '')
+    await type('TJ 번호', '')
+    await type('금영(KY) 번호', '')
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).toHaveBeenCalledTimes(1)
+    const songs = storedSongs()
+    expect(songs).toHaveLength(2)
+    const edited = songs[0]
+    expect(edited.id).toBe('song-a')
+    expect(edited.artist).toBe('')
+    expect('tjNumber' in edited).toBe(false)
+    expect('kyNumber' in edited).toBe(false)
+    expect(edited.createdAt).toBe(1000)
+    expect(edited.isFavorite).toBe(true)
+    expect(edited.updatedAt).toBeGreaterThan(2000)
+    // 바꾸지 않은 제목·가사는 원문 그대로(앞뒤 공백·CRLF)
+    expect(edited.title).toBe(SONG_A.title)
+    expect(edited.lyrics).toBe(SONG_A.lyrics)
+    expect(songs[1]).toEqual(SONG_B)
+
+    // 뷰어에서 연 폼이므로 history.back()으로 원래 뷰어 항목에 돌아간다(뒤로가기로 폼에 다시 들어가지 않는다)
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(window.history.state).toEqual({ idx: 0, fromList: true })
+  })
+
+  it('주소로 바로 연 수정 폼의 저장은 현재 항목을 그 곡의 뷰어로 바꾼다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    const lengthBefore = window.history.length
+    await type('곡 제목', '바뀐 제목')
+
+    await save()
+
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(window.history.length).toBe(lengthBefore)
+    expect(storedSongs()[0].title).toBe('바뀐 제목')
+  })
+
+  it('가사 외 필드만 고치면 CRLF가 든 가사 원문을 그대로 저장한다', async () => {
+    const before = seed([SONG_A])
+    await openEditDirect('song-a')
+    await type('곡 제목', '유리별 (리마스터)')
+
+    await save()
+
+    const raw = rawSongs() ?? ''
+    // JSON 문자열 안의 가사 이스케이프(\r\n 포함)가 저장 전과 같다
+    const escapedLyrics = JSON.stringify(SONG_A.lyrics)
+    expect(before).toContain(escapedLyrics)
+    expect(raw).toContain(escapedLyrics)
+    expect(storedSongs()[0]).toMatchObject({ title: '유리별 (리마스터)', lyrics: SONG_A.lyrics })
+  })
+
+  it('가사를 고쳤다가 화면상 원래대로 되돌리면 CRLF 원문을 그대로 저장한다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    await type('가사', 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  x')
+    await type('가사', 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  ')
+    await type('가수', 'Haru2')
+
+    await save()
+
+    expect(storedSongs()[0]).toMatchObject({ artist: 'Haru2', lyrics: SONG_A.lyrics })
+  })
+
+  it('폼을 연 뒤 다른 곳에서 바꾼 즐겨찾기를 수정 저장이 덮어쓰지 않는다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    const toggled = storage.toggleFavorite('song-a')
+    expect(toggled.ok && toggled.value.isFavorite).toBe(false)
+    await type('곡 제목', '별은 그대로')
+
+    await save()
+
+    expect(storedSongs()[0]).toMatchObject({ title: '별은 그대로', isFavorite: false })
+  })
+
+  it('수정 폼에서 다른 필드를 입력해도 CRLF 가사·줄바꿈 든 제목 입력의 커서가 그대로다(상태는 원문 그대로)', async () => {
+    seed([{ ...SONG_A, title: '줄\r\n바꿈 제목' }])
+    await openEditDirect('song-a')
+    const lyrics = field('가사') as HTMLTextAreaElement
+    const title = field('곡 제목') as HTMLInputElement
+    expect(title.value).toBe('줄바꿈 제목')
+    lyrics.setSelectionRange(3, 3)
+    title.setSelectionRange(1, 1)
+
+    await type('가수', 'Haru 2')
+    await type('TJ 번호', '001234')
+
+    expect(lyrics.selectionStart).toBe(3)
+    expect(title.selectionStart).toBe(1)
+
+    // 고치지 않은 제목(입력 요소는 줄바꿈을 지워 보여 준다)과 CRLF 가사는 원문 그대로 저장된다
+    await save()
+    expect(storedSongs()[0]).toMatchObject({
+      title: '줄\r\n바꿈 제목',
+      artist: 'Haru 2',
+      tjNumber: '001234',
+      lyrics: SONG_A.lyrics,
+    })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 저장 실패
+// ---------------------------------------------------------------------------
+
+describe('저장 실패(QA 06·07)', () => {
+  it('write-failed: 안내(role=alert)에 저장소 문구와 맥락, 입력·주소 유지, 원인 해제 후 재시도는 한 번만 반영', async () => {
+    const before = seed([SONG_B])
+    await openNewFromList()
+    await type('곡 제목', '다시 시도할 곡')
+    await type('가수', 'Haru')
+    await type('TJ 번호', '00123')
+    await type('가사', NEW_LYRICS)
+    const lengthBefore = window.history.length
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+
+    await save()
+
+    expect(failing).toHaveBeenCalledTimes(1)
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('저장하지 못했어요')
+    expect(shown[0].textContent).toContain('저장 공간이 부족하거나 저장하지 못했어요.')
+    expect(shown[0].textContent).toContain('입력한 내용은 화면에 그대로 있어요.')
+    expect(screenValues()).toEqual({
+      title: '다시 시도할 곡',
+      artist: 'Haru',
+      tjNumber: '00123',
+      kyNumber: '',
+      lyrics: NEW_LYRICS,
+    })
+    expect(window.location.hash).toBe('#/new')
+    expect(window.history.length).toBe(lengthBefore)
+    expect(rawSongs()).toBe(before)
+
+    // 실패한 뒤에도 경고는 켜져 있다(작성 중인 내용이 남아 있으므로)
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+
+    failing.mockRestore()
+    const write = setItemSpy()
+    await save()
+
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(storedSongs().filter((song) => song.title === '다시 시도할 곡')).toHaveLength(1)
+    expect(alerts()).toHaveLength(0)
+    expect(window.location.hash).toMatch(/^#\/song\//)
+  })
+
+  it('같은 실패가 반복되면 안내를 새로 그린다(보조기기가 다시 읽는다)', async () => {
+    seed([SONG_B])
+    await openNewDirect()
+    await type('곡 제목', '반복 실패')
+    await type('가사', '가사')
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+
+    await save()
+    const first = alerts()
+    await save()
+    const second = alerts()
+
+    expect(first).toHaveLength(1)
+    expect(second).toHaveLength(1)
+    expect(second[0]).not.toBe(first[0])
+    expect(first[0].isConnected).toBe(false)
+  })
+
+  it('not-found: 열린 수정 폼의 곡이 지워졌으면 안내하고 새 곡을 만들지 않는다', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    const deleted = storage.deleteSong('song-a')
+    expect(deleted.ok).toBe(true)
+    const afterDelete = rawSongs()
+    await type('곡 제목', '사라진 곡 수정')
+    const write = setItemSpy()
+
+    await save()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('곡을 찾을 수 없어요.')
+    expect(shown[0].textContent).toContain('새 곡으로 저장하지 않았')
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(afterDelete)
+    expect(storedSongs().map((song) => song.id)).toEqual(['song-b'])
+    expect(field('곡 제목').value).toBe('사라진 곡 수정')
+    await settle()
+    expect(window.location.hash).toBe('#/edit/song-a')
+  })
+
+  it.each([
+    ['깨진 JSON', '{"initialized":tr'],
+    ['정상 곡 + 공백 제목 곡', JSON.stringify({ initialized: true, songs: [SONG_B, { ...SONG_A, title: '  ' }] })],
+  ])('corrupted: 폼을 연 뒤 저장값이 손상(%s)되면 안내하고 원문은 문자열 그대로', async (_kind, raw) => {
+    seed([SONG_A, SONG_B])
+    await openEditDirect('song-a')
+    localStorage.setItem(SONGS_KEY, raw)
+    await type('곡 제목', '손상 뒤 수정')
+    const write = setItemSpy()
+
+    await save()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('저장된 곡 데이터가 손상돼 변경 내용을 저장하지 않았어요.')
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(raw)
+    expect(field('곡 제목').value).toBe('손상 뒤 수정')
+    expect(window.location.hash).toBe('#/edit/song-a')
+  })
+
+  it('unavailable: 폼을 연 뒤 저장소 접근이 막히면 안내하고 입력은 그대로', async () => {
+    seed([SONG_B])
+    await openNewDirect()
+    await type('곡 제목', '막힌 저장소')
+    await type('가사', '가사')
+    blockLocalStorage()
+
+    await save()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('이 브라우저에서는 저장소를 사용할 수 없어요.')
+    expect(field('곡 제목').value).toBe('막힌 저장소')
+    expect(window.location.hash).toBe('#/new')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 이탈 확인
+// ---------------------------------------------------------------------------
+
+describe('이탈 확인(앱 버튼)', () => {
+  it('변경이 없으면 취소는 묻지 않고 떠난다: 주소로 바로 연 신규는 목록, 수정은 그 곡의 뷰어', async () => {
+    await openNewDirect()
+    await click(button('취소'))
+    expect(openDialog()).toBeNull()
+    expect(window.location.hash).toBe('#/')
+
+    await act(async () => {
+      root?.unmount()
+    })
+    root = null
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    await click(button('취소'))
+    expect(openDialog()).toBeNull()
+    expect(window.location.hash).toBe('#/song/song-a')
+  })
+
+  it('입력했다가 원래대로 되돌리면 묻지 않는다(CRLF 가사를 LF로 다시 입력한 경우 포함)', async () => {
+    seed([SONG_A])
+    await openEditFromViewer('song-a')
+    await type('곡 제목', '잠깐 바꿈')
+    await type('곡 제목', '  유리별 ')
+    await type('가사', 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  ')
+    const write = setItemSpy()
+
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false)
+
+    await click(button('취소'))
+    expect(openDialog()).toBeNull()
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(write).not.toHaveBeenCalled()
+  })
+
+  it('변경이 있으면 취소는 확인 대화상자를 연다: 머무르기는 입력·주소 그대로, 나가기는 저장 없이 목록으로', async () => {
+    const before = seed([SONG_B])
+    await openNewFromList()
+    await type('곡 제목', '작성 중')
+    await type('가사', '작성 중인 가사')
+    const write = setItemSpy()
+
+    await click(button('취소'))
+    const dialog = openDialog()
+    expect(dialog?.getAttribute('role')).toBe('alertdialog')
+    expect(dialog?.textContent).toContain(LEAVE_MESSAGE)
+    expect(document.activeElement).toBe(button('머무르기'))
+
+    await click(button('머무르기'))
+    expect(openDialog()).toBeNull()
+    expect(screenValues()).toMatchObject({ title: '작성 중', lyrics: '작성 중인 가사' })
+    expect(window.location.hash).toBe('#/new')
+    expect(document.activeElement).toBe(button('취소'))
+
+    await click(button('취소'))
+    expect(openDialog()).not.toBeNull()
+    await click(button('나가기'))
+    expect(openDialog()).toBeNull()
+    await settle()
+    expect(window.location.hash).toBe('#/')
+    expect(write).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(before)
+  })
+
+  it('수정 폼에서 나가기를 고르면 저장 없이 원래 뷰어로 돌아간다', async () => {
+    const before = seed([SONG_A])
+    await openEditFromViewer('song-a')
+    await type('가사', '전부 바꾼 가사')
+
+    await click(button('취소'))
+    await click(button('나가기'))
+    await settle()
+
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(rawSongs()).toBe(before)
+  })
+
+  it('변경이 있는 동안만 새로고침·탭 닫기를 막고(beforeunload), 저장에 성공하면 더 묻지 않는다', async () => {
+    seed([SONG_B])
+    await openNewDirect()
+    const clean = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+
+    await type('곡 제목', '저장할 곡')
+    await type('가사', '저장할 가사')
+    const dirty = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(dirty)
+    expect(dirty.defaultPrevented).toBe(true)
+
+    await save()
+    const saved = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(saved)
+    expect(saved.defaultPrevented).toBe(false)
+    // 저장 뒤에는 취소를 눌러도 대화상자를 띄우지 않는다
+    await click(button('취소'))
+    expect(openDialog()).toBeNull()
+  })
+})

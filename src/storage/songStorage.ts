@@ -9,6 +9,7 @@
  *   화면이 열리게 하고, 쓰기 함수는 덮어쓰지 않고 실패를 반환한다.
  *   깨진 JSON·잘못된 구조뿐 아니라 제목이나 가사가 빈 곡이 하나라도 있어도 손상이다. 빈 값 판정은
  *   저장 입력과 읽기가 같은 기준(isBlank)을 써서, 저장을 거부할 값은 읽을 때도 정상으로 받지 않는다.
+ *   isBlank는 곡 폼의 필수값 검사도 함께 쓰는 공용 함수(src/lib/text.ts)라서 폼과 저장소의 판정이 갈라지지 않는다.
  * - 쓰기(setItem)가 실패하면(용량 부족 등) 실패한 setItem은 아무것도 바꾸지 않으므로 이전 저장값이 남는다.
  * - 돌려주는 객체는 매번 새로 만든 복사본이라 호출자가 바꿔도 저장값에 영향이 없다.
  */
@@ -20,6 +21,8 @@ import type {
   StorageResult,
 } from '../types/song.ts'
 import { createSampleSongs } from '../data/sampleSongs.ts'
+// 빈 값 판정(공백·보이지 않는 문자뿐이면 빈 값)은 화면과 같은 함수를 쓴다. 여기에 따로 복사해 두면 기준이 갈라진다
+import { isBlank } from '../lib/text.ts'
 
 /** 곡 목록 저장 키. 값 형태: { initialized: true, songs: Song[] } */
 export const SONGS_STORAGE_KEY = 'karaoke.songs.v1'
@@ -121,21 +124,9 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-/**
- * 화면에 보이는 글자 하나. 공백(\s는 trim이 지우는 문자와 같다: 줄바꿈·탭·전각 공백 등)도 아니고,
- * 보이지 않는 문자(Unicode Default_Ignorable_Code_Point: 제로폭 공백 U+200B, 한글 채움 문자 U+3164,
- * 방향 표시, 변형 선택자 등)도 아닌 문자.
- */
-const VISIBLE_CHAR = /[^\s\p{Default_Ignorable_Code_Point}]/u
-
-/**
- * 비어 있는지. 공백과 보이지 않는 문자만 있으면 빈 값으로 본다(화면에 아무것도 보이지 않으므로).
- * 판정에만 쓰고 저장값은 원문 그대로 둔다.
- * 제목·가사 필수값 판정은 저장 입력 검증(validateSongInput)과 저장값 읽기(parseStoredSong)가 모두 이 함수를 쓴다.
- */
-function isBlank(value: string): boolean {
-  return !VISIBLE_CHAR.test(value)
-}
+// 빈 값 판정 isBlank(src/lib/text.ts): 공백과 보이지 않는 문자(제로폭 공백·한글 채움 문자 등)만 있으면 빈 값.
+// 판정에만 쓰고 저장값은 원문 그대로 둔다. 제목·가사 필수값 판정은 저장 입력 검증(validateSongInput)과
+// 저장값 읽기(parseStoredSong)가 모두 이 함수를 쓰고, 곡 폼(validateSongForm)도 같은 함수를 쓴다.
 
 /** 선택 텍스트 필드에 값이 있는지 */
 function hasText(value: string | undefined): value is string {
