@@ -47,7 +47,8 @@
  *   --skip-build    빌드를 건너뛰고 기존 dist/를 쓴다
  * 환경 변수
  *   E2E_SHOTS_DIR     스크린샷 디렉터리(기본: <OS 임시 디렉터리>/karaoke-e2e-shots). 390x844, deviceScaleFactor 1
- *   E2E_RESULTS_JSON  결과를 JSON으로도 저장할 파일 경로(선택)
+ *   E2E_RESULTS_JSON  결과를 JSON으로도 저장할 파일 경로(선택). 시작할 때 이전 실행의 결과 파일을 먼저 지우고, 끝까지 실행했을
+ *                     때만 새로 쓴다. 중단(SIGINT·SIGTERM·SIGHUP)되면 파일이 남지 않는다(지난 결과를 이번 결과로 읽지 않게)
  */
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -1985,6 +1986,9 @@ function printSummary() {
 
 async function main() {
   const startedAt = new Date()
+  // 이전 실행의 결과 JSON을 먼저 지운다. 결과 JSON은 끝까지 실행했을 때만 쓰고 중단 신호 처리기는 쓰지 않으므로, 지우지 않으면
+  // 중단된 실행 뒤에도 지난 실행의 결과가 남아 이번 결과로 읽힐 수 있다
+  if (RESULTS_JSON) rmSync(RESULTS_JSON, { force: true })
   mkdirSync(SHOTS_DIR, { recursive: true })
   // 이전 실행의 스크린샷(이 스크립트가 만든 이름 형식)만 지운다
   for (const name of readdirSync(SHOTS_DIR)) {

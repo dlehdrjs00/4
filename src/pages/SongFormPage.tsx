@@ -136,34 +136,39 @@ const INPUT_CLASS =
 
 // 가사: 뷰어와 같은 줄바꿈 규칙(lyrics-text)으로 보여 준다. 내용에 맞춰 높이가 늘어나(field-sizing: content,
 // 지원하지 않는 브라우저는 rows 높이 + 안쪽 스크롤) 긴 가사도 페이지 스크롤 하나로 훑어볼 수 있다.
+// 이 규칙(overflow-wrap: anywhere)으로 공백 없이 긴 줄뿐 아니라 줄바꿈되는 공백(NBSP 등)만 있는 긴 줄도 칸 폭에서 여러 줄로
+// 나뉜다. 그래서 제출 때 커서 줄은 줄바꿈 수로 어림하지 않고 이 칸의 계산 스타일을 옮긴 복제 칸으로 잰다(inputPosition 참고).
+// 여기서 글꼴·여백·줄바꿈 관련 클래스를 바꿔도 복제 칸이 계산된 값을 그대로 옮기므로 따로 맞출 것은 없다.
 // 최소 높이는 18rem(288px)과 작은 뷰포트 높이의 45%(45svh) 중 작은 값이다. 390x844·360x640은 288px 그대로이고,
 // 낮은 화면(320x568 약 255px, 가로 568x320 약 144px, 글자 2배·확대 200%)에서는 줄어들어 레이블·빈 칸·칸 아래 오류 문구가
-// 헤더 아래 한 화면에 함께 들어간다. 288px로 고정하면 낮은 화면에서 셋이 한 화면에 들어가지 않아, 제출 때 오류 문구를
-// 보일 수 없거나(revealInvalidField 참고) 문구를 보이려면 레이블과 커서 줄이 헤더 밑으로 들어간다
+// 헤더 아래 한 화면에 함께 들어간다. 288px로 고정하면 낮은 화면에서 셋이 한 화면에 들어가지 않아 제출 때 오류 문구를 함께
+// 보일 수 없다(revealInvalidField는 레이블·커서 줄을 먼저 지키고, 문구는 그와 한 화면에 들어갈 때만 보인다)
 const TEXTAREA_CLASS =
   'lyrics-text block min-h-[min(18rem,45svh)] w-full min-w-0 resize-y scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 py-3 text-base leading-relaxed text-app-fg ring-1 ring-white/40 transition-colors field-sizing-content hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
 
-/** 고정 헤더 아래끝과 오류 필드 레이블 사이에 두는 여백(px) */
+/** 고정 헤더 아래끝(헤더가 보이는 영역 위로 벗어났으면 보이는 영역 위끝)과 지킬 범위 위끝 사이에 두는 여백(px) */
 const REVEAL_GAP_PX = 8
 
 /**
- * 제출 때 첫 오류 필드로 포커스를 옮긴 직후(브라우저 기본 포커스 스크롤 다음) 화면 위치를 한 번 더 맞춘다.
- * 입력 위치(한 줄 입력은 칸, 가사 칸은 커서 줄)는 화면 밖으로 내보내지 않고, 그 위의 레이블을 먼저 보인다.
- * 칸 아래 오류 문구는 지킬 위끝(레이블, 레이블을 내릴 수 없으면 입력 위치)과 한 화면에 들어갈 때만 보인다.
+ * 제출 때 첫 오류 필드로 포커스를 옮긴 직후 화면 위치를 맞춘다. 지킬 범위를 정하고, 그 범위를 '한 화면'(헤더 아래끝 + 여백 ~
+ * 보이는 영역 아래끝)에 넣는 가장 작은 스크롤 한 번으로 옮긴다.
  *
- * 1. 레이블: 브라우저의 포커스 스크롤은 입력 위치만 화면 안으로 가져오고 위쪽 고정 헤더를 모른다. 그래서 레이블(어느 칸인지)이
- *    헤더 밑에 남을 수 있다. 레이블이 가려져 있으면 헤더 바로 아래(여백 8px)로 내리고 끝낸다.
- * 2. 레이블을 내릴 수 없을 때: 그만큼 내리면 입력 위치가 화면 아래로 나가는 경우(빈 줄이 많은 가사의 끝에 커서가 있을 때)는
- *    레이블은 가려진 채 두고, 입력 위치의 위끝(가사 칸은 커서 줄 위끝)을 지킬 위끝으로 삼아 3을 적용한다. 포커스 스크롤이
- *    커서 줄을 화면 아래끝에 맞춰 보여 주면(Chromium 실측: 빈 줄 40개 끝에 커서) 바로 아래 오류 문구가 화면 밖에 남는다.
- *    예전 구현(문구로 scrollIntoView)에서도 이 경우는 커서 줄과 문구가 함께 보였으므로 계속 보이게 한다.
- *    입력 위치의 위끝이 이미 헤더 아래끝 + 여백보다 위면 3의 두 조건(문구가 아래로 나가 있음, 위끝~문구가 한 화면에
- *    들어감)이 함께 참일 수 없어 움직이지 않는다.
- * 3. 오류 문구: 문구는 필드 아래에 있다(지시서 3절). 가사 칸은 커서가 맨 위여도 문구가 칸 높이만큼 아래라 낮은 화면에서는
- *    화면 밖에 남는다. 문구 아래끝이 보이는 영역 아래로 나가 있고, 지킬 위끝부터 문구 아래끝까지가 보이는 영역(헤더 아래끝 +
- *    여백 ~ 보이는 영역 아래끝)에 들어갈 때만 문구 아래끝이 보이는 영역 아래끝에 닿게 올린다. 들어가지 않으면 그대로 둔다.
- *    예전처럼 문구로 무조건 scrollIntoView하면 낮은 화면·큰 글자·확대에서 레이블과 커서 줄이 헤더 밑으로 들어가 입력한
- *    글자가 보이지 않았다. 문구는 aria-describedby로 입력과 이어져 있어 화면 읽기 프로그램은 포커스와 함께 읽는다.
+ * 1. 지킬 범위의 위끝: 레이블(어느 칸인지)부터 입력 위치(한 줄 입력은 칸, 가사 칸은 커서 줄)까지가 한 화면에 들어가면 레이블
+ *    위끝, 들어가지 않으면(빈 줄이 많은 가사의 끝에 커서가 있을 때 등) 입력 위치 위끝이다. 입력 위치는 화면 밖으로 내보내지 않는다.
+ * 2. 지킬 범위의 아래끝: 입력 위치 아래끝. 칸 아래 오류 문구(지시서 3절)는 1의 위끝부터 문구 아래끝까지가 한 화면에 들어갈 때만
+ *    아래끝에 넣는다. 들어가지 않는데 문구에 맞추면 낮은 화면·큰 글자·확대에서 레이블과 커서 줄이 헤더 밑으로 들어가 입력한 글자가
+ *    보이지 않는다(예전 구현의 문구 scrollIntoView). 문구는 aria-describedby로 입력과 이어져 있어 화면 읽기 프로그램은 포커스와
+ *    함께 읽는다.
+ * 3. 스크롤: 위끝이 한 화면보다 위에 있으면(헤더에 가렸거나 화면 위로 나감) 위끝이 헤더 아래 여백에 오도록 위로 스크롤하고(내용이
+ *    내려온다), 아래끝이 보이는 영역 아래로 나가 있으면 아래끝이 보이는 영역 아래끝에 닿도록 아래로 스크롤한다. 둘 다 아니면
+ *    움직이지 않는다. 범위가 한 화면보다 크면(입력 위치 자체가 한 화면보다 큰 극단적인 경우) 아래끝에 맞추면 위끝이 헤더 밑으로
+ *    가므로 위끝을 맞춘다.
+ *
+ * 브라우저 포커스 스크롤의 결과에 기대지 않고 위·아래를 모두 직접 맞추는 이유(Chromium 실측)
+ * - 포커스·커서 드러내기는 위쪽 고정(sticky) 헤더를 모른다. 커서가 뷰포트 안이면 헤더에 가려 있어도 움직이지 않아, 커서 줄이
+ *   헤더 밑에 있을 때 저장하면 레이블·커서 줄·문구가 모두 가려진 채 남았다. 위끝을 맞추면 커서 줄이 헤더 아래로 내려온다.
+ * - 포커스 스크롤이 없거나(칸에 이미 포커스가 있음, focus의 preventScroll 등) 화면 키보드가 아래쪽을 가리면 필드가 보이는 영역
+ *   아래에 남는다. 아래끝도 맞추므로 포커스 스크롤이 어떻게 되든 같은 규칙으로 보인다.
  * - 보이는 영역은 visualViewport 기준이다(화면 키보드·확대로 줄어든 영역). 없으면 innerHeight를 쓴다.
  *   헤더가 보이는 영역 위로 벗어나 있으면(확대해 아래로 옮겨 본 경우 등) 보이는 영역 위끝이 기준이다.
  * - 제출 처리기 안에서 그리기 전에 한 번에 옮긴다. 페이지에 scroll-behavior를 지정하지 않았고 instant로 부른다.
@@ -177,39 +182,152 @@ function revealInvalidField(
   const viewTop = viewport?.offsetTop ?? 0
   const viewBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
   const top = Math.max(header?.getBoundingClientRect().bottom ?? 0, viewTop) + REVEAL_GAP_PX
-  // 오류 문구를 보일 때 함께 화면에 남길 위끝(1·2 참고)
-  let keepTop = (control.labels?.[0] ?? control).getBoundingClientRect().top
-
-  if (keepTop < top) {
-    const shift = top - keepTop
-    const input = inputPosition(control)
-    if (input.bottom + shift <= viewBottom) {
-      scrollPageBy(-shift)
-      return
-    }
-    keepTop = input.top
-  }
+  // 한 화면의 높이
+  const room = viewBottom - top
+  const input = inputPosition(control)
+  const labelTop = (control.labels?.[0] ?? control).getBoundingClientRect().top
+  const keepTop = input.bottom - labelTop <= room ? labelTop : input.top
   const errorBottom = error?.getBoundingClientRect().bottom
-  if (errorBottom !== undefined && errorBottom > viewBottom && errorBottom - keepTop <= viewBottom - top) {
-    scrollPageBy(errorBottom - viewBottom)
-  }
+  const keepBottom =
+    errorBottom !== undefined && errorBottom - keepTop <= room ? Math.max(input.bottom, errorBottom) : input.bottom
+
+  let dy = 0
+  if (keepTop < top || keepBottom - keepTop > room) dy = keepTop - top
+  else if (keepBottom > viewBottom) dy = keepBottom - viewBottom
+  if (dy !== 0) scrollPageBy(dy)
 }
 
 /**
  * 입력 위치(화면 좌표의 위끝·아래끝). 한 줄 입력은 칸 전체, 가사 칸은 커서가 있는 줄이다.
- * 가사 칸의 커서 줄은 커서 앞 줄바꿈 수로 어림한다. 오류가 난 가사는 공백·보이지 않는 문자뿐이라 자동 줄바꿈이 거의 없다.
- * 줄은 칸 위끝 + 위 테두리 + 위 여백에서 칸 안 스크롤만큼 올라간 곳부터 줄 높이씩 쌓인다. 지금 가사 칸은 Tailwind
- * preflight로 테두리가 0이고 경계(ring)는 box-shadow라 배치에 들어가지 않지만, 테두리를 바꿔도 맞도록 계산에 넣어 둔다
+ * - 가사 칸의 커서는 선택의 움직이는 끝이다. 뒤쪽으로 넓힌 선택(backward)이면 selectionStart, 아니면 selectionEnd.
+ * - 커서 줄은 커서 앞 글자가 차지하는 내용 높이를 재서 구한다(measureContentHeight). 줄바꿈 수로 어림하면 자동 줄바꿈을 세지
+ *   못한다. 오류가 난 가사는 공백·보이지 않는 문자뿐이지만 줄바꿈되는 공백(NBSP U+00A0 등)뿐인 긴 줄은 칸 폭에서 여러 줄로
+ *   나뉜다(TEXTAREA_CLASS 참고). 어림은 그런 커서 줄을 실제보다 위로 잡아 레이블을 내려도 된다고 잘못 판단했고, 그러면 커서 줄이
+ *   화면 아래로 나가거나 문구를 잃었다(Chromium 실측). ASCII 공백·탭·전각 공백 줄은 줄 끝에 매달려 줄바꿈되지 않는다.
+ * - 줄 아래끝 = 칸 위끝 + 위 테두리 + 위 여백 + 잰 내용 높이 - 칸 안 스크롤(scrollTop), 줄 위끝 = 아래끝 - 줄 높이.
+ *   field-sizing을 지원하지 않는 브라우저는 칸 안에서 스크롤하므로 scrollTop을 뺀다. 지금 가사 칸은 Tailwind preflight로
+ *   테두리가 0이고 경계(ring)는 box-shadow라 배치에 들어가지 않지만, 테두리를 바꿔도 맞도록 계산에 넣어 둔다.
+ * - 배치를 계산하지 않는 환경(잰 높이가 0, 예: jsdom)에서는 커서 앞 줄바꿈 수 × 줄 높이로 어림한다.
  */
 function inputPosition(control: HTMLInputElement | HTMLTextAreaElement): { top: number; bottom: number } {
   const rect = control.getBoundingClientRect()
   if (!(control instanceof HTMLTextAreaElement)) return { top: rect.top, bottom: rect.bottom }
   const style = getComputedStyle(control)
-  const px = (value: string) => parseFloat(value) || 0
   const lineHeight = px(style.lineHeight) || px(style.fontSize) * 1.2
-  const line = control.value.slice(0, control.selectionStart).split('\n').length
-  const bottom = rect.top + px(style.borderTopWidth) + px(style.paddingTop) - control.scrollTop + line * lineHeight
+  const caret = control.selectionDirection === 'backward' ? control.selectionStart : control.selectionEnd
+  const before = control.value.slice(0, caret)
+  const contentHeight = measureContentHeight(control, style, before) || before.split('\n').length * lineHeight
+  const bottom = rect.top + px(style.borderTopWidth) + px(style.paddingTop) + contentHeight - control.scrollTop
   return { top: bottom - lineHeight, bottom }
+}
+
+/** 계산 스타일의 길이 값(px 문자열)을 숫자로. 'normal'·'auto' 등은 0 */
+function px(value: string): number {
+  return parseFloat(value) || 0
+}
+
+/**
+ * 가사 칸에서 줄이 바뀌는 자리를 정하는 계산 스타일. 복제 칸에 그대로 옮긴다: 내용 폭을 정하는 상자 크기 기준·좌우 여백·좌우
+ * 테두리, 글꼴, 줄 높이, 공백·줄바꿈 규칙(white-space·word-break·overflow-wrap·line-break 등), 글자·낱말 간격, 들여쓰기, 탭 폭,
+ * 쓰기 방향. 위아래 여백·테두리는 옮기지 않는다(복제 칸에서는 0으로 두어 scrollHeight가 곧 내용 높이가 되게 한다. 위 여백·테두리는
+ * inputPosition이 실제 칸에서 더한다). 브라우저가 모르는 속성은 빈 값이라 옮겨도 아무 일도 하지 않는다.
+ * 줄바꿈 방식은 단축 속성 대신 두 세부 속성(text-wrap-mode·text-wrap-style)으로 옮긴다. 값은 같고, 단축 속성 이름을 소스에
+ * 그대로 적으면(주석 포함) Tailwind가 같은 이름의 유틸리티 클래스로 읽어 쓰지 않는 규칙을 CSS에 넣는다(빌드 CSS 비교로 확인).
+ */
+const TEXT_LAYOUT_PROPERTIES = [
+  'box-sizing',
+  'padding-left',
+  'padding-right',
+  'border-left-width',
+  'border-left-style',
+  'border-right-width',
+  'border-right-style',
+  'font-family',
+  'font-size',
+  'font-size-adjust',
+  'font-style',
+  'font-weight',
+  'font-stretch',
+  'font-variant',
+  'font-feature-settings',
+  'font-variation-settings',
+  'font-kerning',
+  'font-optical-sizing',
+  'font-synthesis',
+  'text-rendering',
+  'line-height',
+  'letter-spacing',
+  'word-spacing',
+  'text-indent',
+  'text-transform',
+  'tab-size',
+  'white-space',
+  'white-space-collapse',
+  'text-wrap-mode',
+  'text-wrap-style',
+  'word-break',
+  'overflow-wrap',
+  'line-break',
+  'hyphens',
+  'text-spacing-trim',
+  'text-autospace',
+  'direction',
+  'unicode-bidi',
+  'writing-mode',
+] as const
+
+/**
+ * 가사 칸(control)에 text만 들어 있을 때의 내용 높이(px). 보이지 않는 복제 textarea에 text를 넣고 scrollHeight를 잰다.
+ * 브라우저가 실제 칸과 같은 폭·글꼴·줄바꿈 규칙으로 배치하므로 자동 줄바꿈(NBSP 줄, 긴 줄)까지 실제 칸과 같게 센다.
+ * - 높이 0·최소 높이 0·field-sizing fixed·overflow hidden: 내용에 맞춰 늘어나지 않고 내용 높이가 scrollHeight로만 나온다.
+ * - 내용 폭: 계산된 width(box-sizing·좌우 여백·테두리를 함께 옮겨 같은 상자 기준)에서 실제 칸의 세로 스크롤바 폭을 뺀다.
+ *   field-sizing을 지원하지 않는 브라우저는 칸 안에서 스크롤해 스크롤바만큼 내용 폭이 좁고, 복제 칸은 overflow hidden이라
+ *   스크롤바가 없다.
+ * - 붙이는 곳: body 끝, position absolute로 문서 왼쪽 위. 실제 칸 옆(필드의 flex 열)에 넣으면 React가 그리는 DOM 사이에 남의
+ *   노드가 끼고, 형제·:last-child 같은 구조 선택자와 필드 배치에 끼어들 수 있다. body는 앱 루트(#root) 밖이라 그런 일이 없다.
+ *   상속값 가운데 줄바꿈에 영향을 주는 것은 위 목록으로 모두 옮기고, 나머지(lang 등)는 칸과 마찬가지로 html에서 온다.
+ *   흐름 밖·문서 맨 위에 높이 0이라 문서 높이·스크롤 범위도 바뀌지 않는다.
+ * - visibility hidden·pointer-events none·resize none·aria-hidden·tabindex -1: 보이지 않고 누르거나 포커스할 수 없으며 보조기기에도
+ *   나타나지 않는다. id·name·aria-describedby 등 속성은 옮기지 않는다(id 중복, 폼·설명 연결에 끼지 않게).
+ * - 넣은 즉시 재고 같은 처리기 안에서 바로 지운다(그리기 전이라 화면에 나타나지 않는다). 지연(requestAnimationFrame·타이머)은 없다.
+ * 배치를 계산하지 않는 환경(jsdom)에서는 0을 돌려준다.
+ */
+function measureContentHeight(control: HTMLTextAreaElement, style: CSSStyleDeclaration, text: string): number {
+  const probe = document.createElement('textarea')
+  for (const name of TEXT_LAYOUT_PROPERTIES) probe.style.setProperty(name, style.getPropertyValue(name))
+  const scrollbar = Math.max(
+    0,
+    control.offsetWidth - control.clientWidth - px(style.borderLeftWidth) - px(style.borderRightWidth),
+  )
+  probe.style.setProperty('width', `${px(style.width) - scrollbar}px`)
+  for (const [name, value] of [
+    ['min-width', '0'],
+    ['max-width', 'none'],
+    ['height', '0'],
+    ['min-height', '0'],
+    ['max-height', 'none'],
+    ['padding-top', '0'],
+    ['padding-bottom', '0'],
+    ['border-top-width', '0'],
+    ['border-bottom-width', '0'],
+    ['field-sizing', 'fixed'],
+    ['overflow', 'hidden'],
+    ['position', 'absolute'],
+    ['top', '0'],
+    ['left', '0'],
+    ['visibility', 'hidden'],
+    ['pointer-events', 'none'],
+    ['resize', 'none'],
+  ] as const) {
+    probe.style.setProperty(name, value)
+  }
+  probe.setAttribute('aria-hidden', 'true')
+  probe.tabIndex = -1
+  probe.value = text
+  document.body.append(probe)
+  const height = probe.scrollHeight
+  probe.remove()
+  return height
 }
 
 /** 문서를 세로로 dy만큼 바로 스크롤한다. 소수점 픽셀만큼 덜 움직여 레이블·문구 끝이 가려지지 않게 바깥쪽으로 반올림한다 */
@@ -296,9 +414,10 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
     if (firstInvalid !== null) {
       const control = firstInvalid === 'title' ? titleRef.current : lyricsRef.current
       if (control !== null) {
-        // 브라우저 기본 포커스 스크롤이 입력 위치를 화면 안으로 가져온다. 이어서 고정 헤더에 가린 레이블을 내리고
-        // (내리면 커서 줄이 화면 아래로 나가면 레이블 대신 커서 줄을 지킨다), 칸 아래 오류 문구는 지킨 위끝(레이블 또는
-        // 커서 줄)과 한 화면에 들어갈 때만 보이게 한다(revealInvalidField 참고)
+        // 포커스를 옮긴 다음 화면 위치는 revealInvalidField가 한 번에 맞춘다. 브라우저 기본 포커스 스크롤은 고정 헤더를 모르고
+        // (커서 줄이 헤더 밑이어도 뷰포트 안이면 움직이지 않는다) 일어나지 않을 때도 있어서 그 결과에 기대지 않는다. 레이블~입력
+        // 위치(가사 칸은 커서 줄)가 한 화면에 들어가면 레이블부터, 아니면 입력 위치부터 지키고, 칸 아래 오류 문구는 그와 한 화면에
+        // 들어갈 때만 함께 보인다. 위가 가려졌으면 위로, 아래가 나가 있으면 아래로 스크롤한다
         control.focus()
         revealInvalidField(control, document.getElementById(errorId(firstInvalid)), headerRef.current)
       }

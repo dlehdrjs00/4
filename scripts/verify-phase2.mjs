@@ -33,7 +33,10 @@
  *        320x568·360x640에서 제목만 채우고 '저장' → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(검토 R4-1).
  *        세로가 좁은 화면(가로 568x320, 글자 200% = html 32px 320x568, 확대 200% 근사 = CSS 뷰포트 160x284·180x320)에서 제출 →
  *        첫 오류 필드의 레이블·커서 줄·오류 문구가 고정 헤더 아래에 보이고, 이어서 입력한 글자가 보임(빈 줄 40개 가사의 커서 맨 앞·
- *        맨 끝 포함, NF-1)
+ *        맨 끝 포함, NF-1). 제출 직전에 커서 줄이 이미 헤더 밑에 가려져 있거나(빈 줄 40개 가사의 21번째 줄을 탭하거나 위 화살표로
+ *        옮긴 뒤 그 줄을 헤더 밑으로 밂), 문서가 폼 맨 위(scrollY 0)에 있거나, 커서 앞에 화면 폭에서 접히는 긴 줄(NBSP 1200개)이
+ *        있어도 → 커서 줄(줄 상자)이 헤더 아래 보이는 영역에 오고, 레이블·오류 문구는 앱 배치 규칙(헤더 아래 8px부터 한 화면에
+ *        들어가면 보임)대로 보이며, 이어서 입력한 글자가 보임(W3-N1·W1-NF1). 커서 줄은 앱 코드 없이 이 스크립트가 따로 잰다
  *   P04  검색·별: QA 2절 데이터(A~D, 가사에 '반딧불')로 검색 예시를 실제 입력으로 재현(카드 순서), X·필터 초기화, 검색 중 쓰기 0회.
  *        카드 별 터치·키보드(Tab 뒤 Enter·Space) → URL 불변·즉시 정렬. 뷰어 별 → 가사 scrollTop 유지.
  *        즐겨찾기만 보기 중 별 끄기 → 카드 빠짐. 목록 복귀·새로고침 뒤 저장된 별과 일치. 동률(updatedAt 같음) → 저장 순서.
@@ -51,7 +54,9 @@
  *        안내·새 곡 없음. 목록 별을 터치해 실패(끝까지 내린 목록의 마지막 카드, 별이 화면 아래끝 230px 위인 카드) → 화면(scrollY)
  *        그대로, 안내가 누른 카드 아래에 보이고 '곡 추가'와 겹치면 '곡 추가'를 숨김 → 원인을 없앤 뒤 600ms 뒤 같은 자리를 다시 탭
  *        → 같은 별이 재시도되어 1회 반영·안내 사라짐·'곡 추가' 다시 보임. 키보드로 누른 별 실패 → 안내가 화면 안에 다 보이고 포커스는
- *        별에 남음. '안내 닫기' 탭 → 안내만 닫힘(R4-4)
+ *        별에 남음. '안내 닫기' 탭 → 안내만 닫힘(R4-4). 끝 카드 별 실패로 '곡 추가'가 숨은 뒤 창 크기를 390x844 → 844x390 →
+ *        390x844로 바꾸면 겹침에 따라 보였다 다시 숨고, 손가락으로 목록을 위로 끌어(CDP 터치) 안내가 비키면 다시 보이며 가운데를
+ *        탭하면 곡 추가 폼이 열림(W3-N3)
  *   P07  손상 잠금: 깨진 JSON·'정상 곡 + 공백 제목 곡'·'정상 곡 + 공백 가사 곡' 원문 → 목록·직접 주소(#/song·#/new·#/edit)의
  *        손상 안내, 0곡 화면·CTA·검색·곡 추가 없음(주소마다 새 탭). 정상 상태로 화면을 연 뒤 손상 3종 × 동작 5종(신규 저장·수정 저장·
  *        뷰어 별·뷰어 삭제·목록 별) 주입 → 손상 안내(손상 문구 뒤에 동작별 맥락: 원본 보존·별/삭제/입력 그대로, R2-2)·쓰기 0회·
@@ -93,8 +98,9 @@
  *   두 번째 입력을 시험하지 못한 것이므로 미검증으로 남긴다(조건이 거짓이면 그대로 실패). Enter 연타는 결과(새 곡·쓰기 수)만 본다:
  *   Playwright의 연속 Enter는 화면이 바뀐 뒤 들어가 저장 중 재제출 가드(savingRef)를 직접 시험하지 못하므로, 그 가드는 단위 시험과
  *   수정 폼 저장 더블클릭이 맡는다.
- * - 시작 상태가 전제인 점검(P04 내린 채 검색·내린 채 즐겨찾기만 보기)은 전제(입력 전에 결과 수 문구가 고정 검색창 밑에 숨어
- *   있음 등)를 함께 확인해, 전제 없이 결과만 맞으면 통과가 아니라 미검증으로 남긴다(결과가 틀리면 그대로 실패).
+ * - 시작 상태가 전제인 점검(P04 내린 채 검색·내린 채 즐겨찾기만 보기, P03 커서 줄 사례, P06 '곡 추가' 따라가기)은 전제(입력 전에
+ *   결과 수 문구가 고정 검색창 밑에 숨어 있음, 제출 직전 커서 줄이 헤더에 가려짐, 창 크기 변경·끌기로 겹침이 바뀜 등)를 함께
+ *   확인해, 전제 없이 결과만 맞으면 통과가 아니라 미검증으로 남긴다(결과가 틀리면 그대로 실패).
  * - 화면 상태 판정(P03 필수 입력 오류·첫 오류 필드, P04·P05·P08·P09 검색·필터, P06·P08 실패 안내)은 고정 시간을 기다리지 않고
  *   기대 상태(카드 순서·검색 입력값·즐겨찾기만 보기·결과 수 문구, 오류 표시·포커스, 안내 표시)가 될 때까지 조건 대기한다(목록은
  *   최대 LIST_WAIT_MS). 시간 안에 되지 않으면 실패로 세고 그때 읽은 실제 상태를 남긴다. 스크롤 위치는 연속 프레임에서 scrollY가
@@ -104,7 +110,7 @@
  *   P09 수정 저장 뒤 150ms는 이전부터 있던 고정 대기로, 아직 조건 대기로 바꾸지 않았다.
  *
  * 전제 조건: scripts/verify-e2e.mjs·verify-sw-update.mjs와 같다. Node 20 이상, 프로젝트 의존성 설치(npm ci), 전역 Playwright와
- * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 2분 20초 걸린다(이 환경 실측 2분 17초~2분 21초).
+ * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 2분 50초 걸린다(이 환경 실측 2분 51초~2분 52초).
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
@@ -474,10 +480,10 @@ function defineCheck(id, name) {
 defineCheck('B', '운영 빌드(Vite JS API, OS 임시 디렉터리)·Node 정적 서버')
 defineCheck('P01', '이전 데이터: 승인 버전 사용자 곡·설정 원문 유지(ID·별·가사·설정, 샘플 미혼입, 뷰어 28px) / 새 프로필 샘플 2곡 / 전부 삭제한 프로필 0곡')
 defineCheck('P02', '등록·수정: 폼 등록 → 새 ID 뷰어·새로고침·저장값 원문, 채움→지움 수정(ID·createdAt·별 유지, updatedAt 증가), CRLF 원문 보존, 연속 제출 1건')
-defineCheck('P03', '검증·이탈: 필수값 오류(쓰기 0회)·일본어·이모지 저장, 신규·수정 × 취소·브라우저 뒤로 × 머무르기·나가기, 거절 뒤 재시도, 원복·저장 뒤 경고 없음, 직접 연 폼 취소, 작은 화면 가사 오류 문구 보임, 가로·글자 200%·확대 근사에서 첫 오류 필드 레이블·커서 줄·문구 보임')
+defineCheck('P03', '검증·이탈: 필수값 오류(쓰기 0회)·일본어·이모지 저장, 신규·수정 × 취소·브라우저 뒤로 × 머무르기·나가기, 거절 뒤 재시도, 원복·저장 뒤 경고 없음, 직접 연 폼 취소, 작은 화면 가사 오류 문구 보임, 가로·글자 200%·확대 근사에서 첫 오류 필드 레이블·커서 줄·문구 보임, 커서 줄이 헤더 밑·폼 맨 위·접힌 긴 줄 뒤에 있어도 제출 뒤 커서 줄 보임')
 defineCheck('P04', '검색·별: QA 2절 검색 예시(실제 입력), X·필터 초기화, 검색 중 쓰기 0회, 카드 별 터치·키보드(URL 불변·즉시 정렬), 뷰어 별 스크롤 유지, 즐겨찾기만 보기에서 끄기, 복귀·새로고침 일치, 동률, 내린 채 검색 결과 보임, 내린 채 즐겨찾기만 보기 결과 수 보임, 같은 제목 별 이름 구분')
 defineCheck('P05', '삭제·빈 상태: 삭제 취소·Esc(쓰기 0회)·확인(그 곡만), 마지막 곡 삭제 → 새로고침 0곡 CTA → #/new, 필터 결과 0건 → 필터 초기화, 조건 건 채 마지막 곡 삭제 → 첫 곡 등록 때 조건 비움')
-defineCheck('P06', '쓰기 실패·재시도: 곡 키 쓰기 예외 중 신규·수정·별(목록·뷰어)·삭제 안내와 원문·화면 유지, 해제 뒤 재시도 1회 반영·안내 사라짐, 사라진 곡 수정 → not-found·새 곡 없음, 목록 별 터치 실패 때 화면 그대로·겹치면 곡 추가 숨김·같은 자리 재탭 재시도, 키보드 실패 안내 보임')
+defineCheck('P06', '쓰기 실패·재시도: 곡 키 쓰기 예외 중 신규·수정·별(목록·뷰어)·삭제 안내와 원문·화면 유지, 해제 뒤 재시도 1회 반영·안내 사라짐, 사라진 곡 수정 → not-found·새 곡 없음, 목록 별 터치 실패 때 화면 그대로·겹치면 곡 추가 숨김·같은 자리 재탭 재시도, 키보드 실패 안내 보임, 창 크기 변경·끌기에 곡 추가가 따라옴')
 defineCheck('P07', '손상 잠금: 깨진 JSON·공백 제목·공백 가사 → 목록·직접 주소 손상 안내(0곡·CTA·검색·곡 추가 없음), 연 뒤 손상 주입 → 저장·별·삭제 실패(동작별 맥락 문구)·원문 ===, 0곡 화면과 구분, 변경 없는 수정 저장 직전 곡 삭제·손상·읽기 예외 → 폼에 머묾')
 defineCheck('P08', '이동·접근성: 검색·필터 유지 왕복, 직접 연 주소 취소·복귀, 없는 ID, 320x568 배치, 컨트롤 경계 대비 3:1(검색창·즐겨찾기만 보기 꺼짐·켜짐·폼 입력칸·가사 칸), 키보드만으로 카드·별·수정·삭제·목록 복귀, 낮은 화면(390x400) 저장 버튼, 글자 2배·확대 200% 뷰어 헤더(한 줄 조건·제목 폭·가로 넘침), 뷰어 실패 안내가 헤더를 가리지 않음, 곡 수정 Enter 연타 쓰기 0회, 빗나간 탭 뒤 고쳐 누름')
 defineCheck('P09', '오프라인 회귀: 온라인 준비 → 오프라인·서버 종료 → 실제 UI로 신규·수정·별·검색·삭제와 단계별 새로고침')
@@ -1507,13 +1513,20 @@ const rootFontSizeInit = (px) =>
 /**
  * 폼 필드(레이블 문구)가 사용자에게 보이는지 재는 값(NF-1). 고정 헤더 아래끝과 화면(visualViewport) 아래끝 사이가 보이는 영역이다.
  * - label: 그 필드의 레이블, control: 입력 칸 전체, error: aria-describedby가 가리키는 오류 문구(message와 글자가 같은 것)
- * - 가사 칸(textarea)은 firstLine(내용 첫 줄)과 caret(커서가 있는 줄)도 잰다. 커서 줄은 칸과 같은 글꼴·폭·여백·줄바꿈 규칙의
- *   숨긴 거울 요소에 selectionStart까지의 값을 넣고 끝에 둔 표시(폭 0 글자)의 위치로 구한다(칸 안 스크롤 scrollTop은 뺀다).
- *   한 줄 입력 칸(input)은 첫 줄·커서 줄이 칸 자체다
+ * - 가사 칸(textarea)은 firstLine(내용 첫 줄)과 caret(커서가 있는 줄의 줄 상자: 줄 높이 전체)도 잰다. 커서 줄은 앱 코드를 쓰지 않고
+ *   이 스크립트가 따로 잰다: 칸과 같은 클래스·글꼴·폭·여백·줄바꿈 규칙의 숨긴 textarea 복제를 높이 0으로 잘라 커서 앞까지의 값을
+ *   넣으면 scrollHeight가 위 여백 + 그 내용 높이 + 아래 여백이므로, 거기서 아래 여백을 뺀 자리가 커서 줄 아래끝이고 줄 높이를 뺀
+ *   자리가 위끝이다(칸 안 스크롤 scrollTop은 뺀다). 화면 폭에서 접히는 긴 줄(NBSP 줄 포함)도 브라우저가 칸과 똑같이 접는다.
+ *   교차 확인으로 같은 글꼴·폭·여백·줄바꿈 규칙의 거울 div 끝에 둔 폭 0 글자(U+200B)의 글자 상자(caretGlyph)도 재고, 글자 상자가
+ *   줄 상자 안(1px 허용)에 있는지(caretAgree)를 돌려준다. 어긋나면 두 측정 중 하나가 틀린 것이라 판정을 믿을 수 없다.
+ *   caretLine은 커서가 있는 논리 줄 번호(줄바꿈 문자 수 + 1)다. 한 줄 입력 칸(input)은 첫 줄·커서 줄이 칸 자체다
+ * - rule: 앱이 지키기로 한 배치 규칙을 이 값들로 다시 계산한 것. top = 보이는 영역 위끝 + 8, room = 보이는 영역 아래끝 - top,
+ *   labelFits = 커서 줄 아래끝 - 레이블 위끝 ≤ room(레이블부터 커서 줄까지 한 화면에 들어감), keepTop = labelFits ? 레이블 위끝 : 커서 줄 위끝,
+ *   errorFits = 오류 문구 아래끝 - keepTop ≤ room. 들어가는 것은 보여야 한다. 반올림하기 전 값으로 계산해 경계에서도 규칙대로 판정한다
  */
-async function fieldView(page, key, message) {
+async function fieldView(page, key, message, at = null) {
   return page.evaluate(
-    ({ labelText, message: text }) => {
+    ({ labelText, message: text, at: atPos }) => {
       const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
       const label = Array.from(document.querySelectorAll('label')).find((l) => clean(l.textContent) === labelText) ?? null
       const control = label?.control ?? null
@@ -1523,53 +1536,95 @@ async function fieldView(page, key, message) {
       const error = ids.map((x) => document.getElementById(x)).find((el) => el !== null && clean(el.textContent) === text) ?? null
       const round = (v) => Math.round(v * 10) / 10
       const span = (top, bottom) => ({ top: round(top), bottom: round(bottom) })
-      const rectOf = (el) => (el ? span(el.getBoundingClientRect().top, el.getBoundingClientRect().bottom) : null)
+      const px = (v) => Number.parseFloat(v) || 0
       const box = control.getBoundingClientRect()
       const cs = getComputedStyle(control)
+      // at을 주면 커서 대신 그 글자 위치의 줄을 잰다(탭할 줄 찾기)
+      const before = control.value.slice(0, atPos ?? control.selectionStart)
       let firstLine = span(box.top, box.bottom)
-      let caret = span(box.top, box.bottom)
+      // 커서 줄 줄 상자(반올림 전 값. 아래 배치 규칙 계산에 그대로 쓴다)
+      let caretTop = box.top
+      let caretBottom = box.bottom
+      let caretGlyph = null
+      let caretAgree = true
       if (control.tagName === 'TEXTAREA') {
-        const lineHeight = Number.parseFloat(cs.lineHeight) || Number.parseFloat(cs.fontSize) * 1.2
-        const borderTop = Number.parseFloat(cs.borderTopWidth) || 0
-        const contentTop = box.top + borderTop + Number.parseFloat(cs.paddingTop) - control.scrollTop
+        const lineHeight = px(cs.lineHeight) || px(cs.fontSize) * 1.2
+        const borderTop = px(cs.borderTopWidth)
+        const contentTop = box.top + borderTop + px(cs.paddingTop) - control.scrollTop
         firstLine = span(contentTop, contentTop + lineHeight)
-        const mirror = document.createElement('div')
-        for (const p of ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
+        const copied = ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
           'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'whiteSpace',
-          'wordBreak', 'overflowWrap', 'tabSize', 'textIndent']) {
-          mirror.style[p] = cs[p]
-        }
+          'wordBreak', 'overflowWrap', 'tabSize', 'textIndent']
+        // (1) 줄 상자: 칸의 textarea 복제. 높이를 0으로 잘라(내용 크기 맞춤 field-sizing도 끔) scrollHeight만 남긴다
+        const clone = document.createElement('textarea')
+        clone.className = control.className
+        for (const p of copied) clone.style[p] = cs[p]
+        // 폭은 칸의 테두리 상자 폭 그대로(boxSizing border-box)라 여백·테두리를 뺀 내용 폭이 칸과 같다
+        Object.assign(clone.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', boxSizing: 'border-box', width: `${box.width}px`,
+          height: '0', minHeight: '0', maxHeight: 'none', overflow: 'hidden', resize: 'none' })
+        clone.style.setProperty('field-sizing', 'fixed')
+        clone.value = before
+        document.body.appendChild(clone)
+        caretBottom = box.top + borderTop + clone.scrollHeight - px(cs.paddingBottom) - control.scrollTop
+        caretTop = caretBottom - lineHeight
+        clone.remove()
+        // (2) 교차 확인: 거울 div 끝의 폭 0 글자(U+200B). 줄바꿈 위치를 바꾸지 않고 커서 자리의 글자 상자를 갖는다
+        const mirror = document.createElement('div')
+        for (const p of ['width', ...copied]) mirror.style[p] = cs[p]
         Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '0' })
-        mirror.textContent = control.value.slice(0, control.selectionStart)
+        mirror.textContent = before
         const mark = document.createElement('span')
-        // 폭 0 글자(U+200B): 줄바꿈 위치를 바꾸지 않고 커서 자리의 줄 높이를 갖는다
         mark.textContent = '\u200b'
         mirror.appendChild(mark)
         document.body.appendChild(mirror)
         // offsetTop은 거울 요소의 테두리 안쪽(패딩 경계)부터 잰 값이라 칸 위 테두리 두께를 더한다
-        const top = box.top + borderTop + mark.offsetTop - control.scrollTop
-        caret = span(top, top + mark.offsetHeight)
+        const glyphTop = box.top + borderTop + mark.offsetTop - control.scrollTop
+        const glyphBottom = glyphTop + mark.offsetHeight
         mirror.remove()
+        caretGlyph = span(glyphTop, glyphBottom)
+        // 거울을 문서에서 빼면 offsetHeight가 0이 되므로 빼기 전에 잰 값(glyphBottom)으로 본다
+        caretAgree = glyphBottom > glyphTop && glyphTop >= caretTop - 1 && glyphBottom <= caretBottom + 1
       }
       const vv = window.visualViewport
+      const viewTop = Math.max(header.getBoundingClientRect().bottom, vv ? vv.offsetTop : 0)
+      const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight
+      const labelRect = label.getBoundingClientRect()
+      const errorRect = error ? error.getBoundingClientRect() : null
+      // 앱 배치 규칙(헤더 아래 8px부터 한 화면 = room)
+      const room = viewBottom - (viewTop + 8)
+      const labelSpan = caretBottom - labelRect.top
+      const labelFits = labelSpan <= room
+      const keepTop = labelFits ? labelRect.top : caretTop
+      const errorSpan = errorRect ? errorRect.bottom - keepTop : null
       return {
         found: true,
         tag: control.tagName.toLowerCase(),
-        viewTop: round(Math.max(header.getBoundingClientRect().bottom, vv ? vv.offsetTop : 0)),
-        viewBottom: round(vv ? vv.offsetTop + vv.height : window.innerHeight),
+        viewTop: round(viewTop),
+        viewBottom: round(viewBottom),
         scrollY: Math.round(window.scrollY),
-        label: rectOf(label),
+        label: span(labelRect.top, labelRect.bottom),
         control: span(box.top, box.bottom),
         firstLine,
-        caret,
+        caret: span(caretTop, caretBottom),
+        caretGlyph,
+        caretAgree,
         caretPos: control.selectionStart,
-        error: rectOf(error),
+        caretCollapsed: control.selectionStart === control.selectionEnd,
+        caretLine: before.split('\n').length,
+        error: errorRect ? span(errorRect.top, errorRect.bottom) : null,
+        rule: {
+          room: round(room),
+          labelSpan: round(labelSpan),
+          labelFits,
+          errorSpan: errorSpan === null ? null : round(errorSpan),
+          errorFits: errorSpan !== null && errorSpan <= room,
+        },
         focused: document.activeElement === control,
         invalid: control.getAttribute('aria-invalid') === 'true',
         value: control.value,
       }
     },
-    { labelText: LABELS[key], message },
+    { labelText: LABELS[key], message, at },
   )
 }
 /** fieldView의 한 부분(label·control·firstLine·caret·error)이 보이는 영역(헤더 아래끝~화면 아래끝) 안에 온전히 있는지(0.5px 허용) */
@@ -1590,6 +1645,33 @@ const fieldErrorCleared = ({ labelText, message, typed }) => {
   const control = Array.from(document.querySelectorAll('label')).find((l) => clean(l.textContent) === labelText)?.control ?? null
   if (!control || !control.value.includes(typed)) return false
   return !(control.getAttribute('aria-describedby') ?? '').split(/\s+/).some((x) => x !== '' && clean(document.getElementById(x)?.textContent) === message)
+}
+/**
+ * 가사 칸 k번째 논리 줄(1부터)의 처음을 손가락으로 탭해 커서를 둔다(P03 1-4 s1). 그 줄의 줄 상자(fieldView의 at)가 보이는 영역
+ * 가운데쯤에 오게 문서를 스크롤하고 멈춘 뒤, 칸 가로 가운데·그 줄 가운데를 탭한다. 커서가 그 줄 처음에 오고 칸에 포커스가 있게
+ * 될 때까지 조건 대기한 결과(true·false)를 돌려준다
+ */
+async function tapLyricsLine(page, k) {
+  const lyrics = field(page, 'lyrics')
+  const pos = await lyrics.evaluate((el, n) => (n <= 1 ? 0 : el.value.split('\n').slice(0, n - 1).join('\n').length + 1), k)
+  let v = await fieldView(page, 'lyrics', T.lyricsError, pos)
+  await page.evaluate((dy) => window.scrollBy(0, dy), Math.round((v.caret.top + v.caret.bottom) / 2 - (v.viewTop + v.viewBottom) / 2))
+  await waitScrollSettled(page)
+  v = await fieldView(page, 'lyrics', T.lyricsError, pos)
+  const box = await lyrics.boundingBox()
+  await page.touchscreen.tap(Math.round(box.x + box.width / 2), Math.round((v.caret.top + v.caret.bottom) / 2))
+  return waitFor(
+    page,
+    ({ labelText, at }) => {
+      const control = Array.from(document.querySelectorAll('label')).find((l) => l.textContent.replace(/\s+/g, ' ').trim() === labelText)?.control ?? null
+      return control !== null && document.activeElement === control && control.selectionStart === at && control.selectionEnd === at
+    },
+    { labelText: LABELS.lyrics, at: pos },
+    LIST_WAIT_MS,
+  ).then(
+    () => true,
+    () => false,
+  )
 }
 /** 선택자의 첫 요소 위치(top·bottom)가 연속 세 프레임 같을 때까지 기다린다(조건 대기). limit 안에 멈추지 않거나 요소가 없으면 false */
 async function waitRectStable(page, selector, limit = 2000) {
@@ -2483,22 +2565,198 @@ async function scenarioP03(origin) {
             const typedOk =
               typed === null || (typed.cleared && typed.still && typed.view.value.includes(arg.typed) && fieldPartVisible(typed.view, 'caret'))
             const parts = v.tag === 'textarea' ? ['label', 'firstLine', 'caret', 'error'] : ['label', 'control', 'error']
-            expectThat(
-              id,
-              fontOk && shown && still && v.focused && v.invalid && needOk && typedOk && songTouches(s).length === 0 && s.raw === baseRaw && s.hash === '#/new',
+            const ok = fontOk && shown && still && v.focused && v.invalid && needOk && typedOk && songTouches(s).length === 0 && s.raw === baseRaw && s.hash === '#/new'
+            const text =
               `${cond.label} ${sc.key}(${sc.label}) → '${T.save}' 탭 → '${LABELS[sc.field]}' 칸 포커스 ${v.focused}·오류 표시 ${v.invalid}, ` +
                 `보이는 영역 y ${v.viewTop}~${v.viewBottom}(scrollY ${v.scrollY}): ${parts.map((part) => fieldPartText(v, part)).join(', ')}` +
                 `${v.tag === 'textarea' ? `(커서 위치 ${v.caretPos})` : ''} → ${sc.need.map((part) => FIELD_PART_NAMES[part]).join('·')} 모두 보임=${needOk}` +
                 (typed
                   ? `; '${arg.typed}' 입력 → 오류 문구 사라짐 ${typed.cleared}, ${fieldPartText(typed.view, 'caret')}(scrollY ${typed.view.scrollY}) 보임=${fieldPartVisible(typed.view, 'caret')}`
                   : '') +
-                `, ${describeWrites(s)}, 주소 ${s.hash}${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${still && (typed === null || typed.still) ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`,
-            )
+                `, ${describeWrites(s)}, 주소 ${s.hash}${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${still && (typed === null || typed.still) ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`
+            // 커서 줄의 두 측정(줄 상자·거울 글자 상자, fieldView)이 어긋나면 측정을 믿을 수 없어 통과로 세지 않는다
+            if (ok && !(v.caretAgree && (typed === null || typed.view.caretAgree))) {
+              blocked(id, `${text} → 커서 줄 줄 상자와 거울 글자 상자가 어긋나 측정을 믿을 수 없음(미검증)`)
+            } else expectThat(id, ok, text)
           } finally {
             await context.close().catch(() => {})
           }
         },
         `오류 필드 보이기 ${cond.slug} ${sc.key}`,
+      )
+    }
+  }
+
+  // 1-4. 커서 줄이 헤더 밑·화면 밖에 있을 때의 제출(W3-N1·W1-NF1). 1-3은 제출 직전에 화면이 커서 근처에 있는 경우만 봤다.
+  //      여기서는 제출 직전 상태를 바꾼다.
+  //      - s1-tap: 가사 빈 줄 40개의 21번째 줄을 탭해 커서를 두고, 문서를 밀어 그 줄 아래끝을 헤더 아래끝 2px 위에 둔다(커서 줄이
+  //        헤더에 가려짐). 브라우저의 포커스·커서 스크롤은 고정 헤더를 모르므로 앱이 직접 재서 내려야 보인다
+  //      - s1-arrow: 빈 줄 40개(커서 끝)에서 위 화살표 20번. 브라우저가 커서 줄을 화면 맨 위(헤더 밑)로 올려 둔 상태다
+  //      - s2-L3top·s2-L2top: 빈 줄 40개, 커서 맨 앞·맨 끝으로 두고 window.scrollTo(0, 0)으로 폼 맨 위에서 제출한다. 브라우저 포커스
+  //        스크롤에 기대는 구현(85103ca)도 통과하지만, 포커스 스크롤을 끈(focus({ preventScroll: true })) 채 스스로 내리지 못하는
+  //        구현은 떨어진다
+  //      - s3: 가사 = NBSP(U+00A0) 1200개 + 줄바꿈 10개(커서 끝). 긴 줄이 화면 폭에서 여러 줄로 접혀, 줄바꿈 수로 어림한 자리보다
+  //        커서 줄이 훨씬 아래다
+  //      판정: 가사 칸 포커스·오류 표시, 커서 줄(줄 상자, fieldView)이 보이는 영역 안(0.5px 허용), 레이블·오류 문구는 앱 배치 규칙
+  //      (fieldView의 rule: 헤더 아래 8px부터 한 화면에 들어가면 보임. 경계도 규칙대로)대로 보임, '가' 입력 뒤에도 커서 줄 보임,
+  //      곡 키 쓰기 0회·저장 원문 그대로·주소 #/new. 제출 직전 상태(전제)가 다르거나 커서 줄의 두 측정(줄 상자·거울 글자 상자)이
+  //      어긋나면 결과가 맞아도 미검증이다(결과가 틀리면 그대로 실패). 전제: s1은 커서가 21번째 줄 처음이고 그 줄 상자가 헤더에 다
+  //      가려짐(아래끝 ≤ 보이는 영역 위끝 + 0.5, 아래끝 > 0), s2는 scrollY 0, s3은 커서 줄이 첫 줄에서 (줄바꿈 수 + 2)줄 이상 아래
+  monitor.phase = 'P03-caret-line'
+  const caretConditions = {
+    ...Object.fromEntries(fieldViewConditions.map((c) => [c.slug, c])),
+    '320x568': { slug: '320x568', label: '320x568', viewport: { width: 320, height: 568 }, font: null },
+    '390x844': { slug: '390x844', label: '390x844', viewport: { width: 390, height: 844 }, font: null },
+  }
+  const BLANK40 = '\n'.repeat(40)
+  const NBSP_NEWLINES = 10
+  const fillBlank40 = async (page) => {
+    await field(page, 'title').fill('제목')
+    await field(page, 'lyrics').fill(BLANK40)
+  }
+  // 제출 직전 상태(v0)가 그 사례의 전제인지와 그 설명
+  const underHeader = (v0) => ({
+    ok: v0.focused && v0.caretCollapsed && v0.caretLine === 21 && v0.caretPos === 20 && v0.caret.bottom <= v0.viewTop + 0.5 && v0.caret.bottom > 0,
+    text: `커서 ${v0.caretLine}번째 줄(위치 ${v0.caretPos}) 줄 상자 ${v0.caret.top}~${v0.caret.bottom}, 보이는 영역 위끝 ${v0.viewTop}(scrollY ${v0.scrollY})`,
+  })
+  const atTop = (want) => (v0) => ({
+    ok: v0.scrollY === 0 && v0.caretCollapsed && v0.caretPos === want,
+    text: `scrollY ${v0.scrollY}, 커서 위치 ${v0.caretPos}, ${fieldPartText(v0, 'caret')}`,
+  })
+  const wrapped = (v0) => {
+    const rows = Math.round((v0.caret.top - v0.firstLine.top) / (v0.caret.bottom - v0.caret.top))
+    return {
+      ok: v0.caretCollapsed && rows >= NBSP_NEWLINES + 2,
+      text: `커서 줄이 첫 줄에서 ${rows}줄 아래(줄바꿈 ${NBSP_NEWLINES}개 → 긴 줄이 ${rows - NBSP_NEWLINES + 1}줄로 접힘), ${fieldPartText(v0, 'caret')}(scrollY ${v0.scrollY})`,
+    }
+  }
+  const caretScenarios = [
+    {
+      key: 's1-tap',
+      label: '빈 줄 40개의 21번째 줄을 탭해 커서를 두고 그 줄을 헤더 밑으로 밂',
+      conds: ['320x568', 'land-568x320', 'font200-320x568', 'zoom200-160x284'],
+      shot: 'typed',
+      pre: underHeader,
+      async prepare(page) {
+        await fillBlank40(page)
+        if (!(await tapLyricsLine(page, 21))) return
+        // 커서 줄 아래끝이 헤더 아래끝 2px 위에 오게 문서를 민다
+        const v = await fieldView(page, 'lyrics', T.lyricsError)
+        await page.evaluate((dy) => window.scrollBy(0, dy), Math.round(v.caret.bottom - (v.viewTop - 2)))
+      },
+    },
+    {
+      key: 's1-arrow',
+      label: '빈 줄 40개(커서 끝)에서 위 화살표 20번',
+      conds: ['320x568', 'land-568x320'],
+      shot: 'typed',
+      pre: underHeader,
+      async prepare(page) {
+        await fillBlank40(page)
+        for (let i = 0; i < 20; i += 1) await page.keyboard.press('ArrowUp')
+      },
+    },
+    {
+      key: 's2-L3top',
+      label: '빈 줄 40개·커서 맨 앞, 폼 맨 위(scrollTo(0, 0))',
+      conds: ['land-568x320', 'zoom200-160x284', 'font200-320x568', '390x844'],
+      shot: 'saved',
+      pre: atTop(0),
+      async prepare(page) {
+        await fillBlank40(page)
+        await field(page, 'lyrics').evaluate((el) => el.setSelectionRange(0, 0))
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 's2-L2top',
+      label: '빈 줄 40개·커서 맨 끝, 폼 맨 위(scrollTo(0, 0))',
+      conds: ['land-568x320', 'zoom200-160x284', 'font200-320x568', '390x844'],
+      shot: 'saved',
+      pre: atTop(BLANK40.length),
+      async prepare(page) {
+        await fillBlank40(page)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 's3',
+      label: `NBSP 1200개 + 줄바꿈 ${NBSP_NEWLINES}개·커서 끝`,
+      conds: ['320x568', 'land-568x320'],
+      shot: 'saved',
+      pre: wrapped,
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await field(page, 'lyrics').fill(`${'\u00a0'.repeat(1200)}${'\n'.repeat(NBSP_NEWLINES)}`)
+      },
+    },
+  ]
+  for (const sc of caretScenarios) {
+    for (const slug of sc.conds) {
+      const cond = caretConditions[slug]
+      await guard(
+        id,
+        async () => {
+          const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW, viewport: cond.viewport })
+          try {
+            if (cond.font) await context.addInitScript(rootFontSizeInit(cond.font))
+            const page = await context.newPage()
+            await page.goto(`${origin}/`)
+            await waitList(page)
+            await openNewFromList(page)
+            const fontOk = await waitFor(page, (px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, cond.font ?? 16, LIST_WAIT_MS).then(
+              () => true,
+              () => false,
+            )
+            await sc.prepare(page)
+            const preStill = await waitScrollSettled(page)
+            const v0 = await fieldView(page, 'lyrics', T.lyricsError)
+            const pre = sc.pre(v0)
+            const baseRaw = (await readScreen(page)).raw
+            await resetCounters(page)
+            await button(page, T.save).tap()
+            const arg = { labelText: LABELS.lyrics, message: T.lyricsError, typed: '가' }
+            // 가사 칸이 포커스·오류 표시가 될 때까지, 이어서 스크롤이 멈출 때까지 조건 대기한 뒤 잰다
+            const shown = await waitFor(page, fieldErrorShown, arg, LIST_WAIT_MS).then(
+              () => true,
+              () => false,
+            )
+            const still = await waitScrollSettled(page)
+            const v = await fieldView(page, 'lyrics', T.lyricsError)
+            if (sc.shot === 'saved') await shot(page, `P03-5-${sc.key}-${cond.slug}.png`)
+            await page.keyboard.type(arg.typed)
+            const cleared = await waitFor(page, fieldErrorCleared, arg, LIST_WAIT_MS).then(
+              () => true,
+              () => false,
+            )
+            const typedStill = await waitScrollSettled(page)
+            const tv = await fieldView(page, 'lyrics', T.lyricsError)
+            if (sc.shot === 'typed') await shot(page, `P03-5-${sc.key}-${cond.slug}-typed.png`)
+            const s = await readScreen(page)
+            // 앱 배치 규칙: 커서 줄은 늘, 레이블·오류 문구는 규칙상 한 화면에 들어갈 때 보여야 한다
+            const needs = ['caret', ...(v.rule.labelFits ? ['label'] : []), ...(v.rule.errorFits ? ['error'] : [])]
+            const needOk = needs.every((part) => fieldPartVisible(v, part))
+            const typedOk = cleared && tv.value.includes(arg.typed) && fieldPartVisible(tv, 'caret')
+            const ok =
+              fontOk && shown && still && typedStill && v.focused && v.invalid && needOk && typedOk && songTouches(s).length === 0 && s.raw === baseRaw && s.hash === '#/new'
+            const measured = v0.caretAgree && v.caretAgree && tv.caretAgree
+            const glyph = (x) => (x.caretGlyph ? `${Math.round(x.caretGlyph.top)}~${Math.round(x.caretGlyph.bottom)}` : '없음')
+            const text =
+              `${cond.label} ${sc.key}(${sc.label}): 제출 직전 ${pre.text} → 전제 ${pre.ok} → '${T.save}' 탭 → 가사 칸 포커스 ${v.focused}·오류 표시 ${v.invalid}, ` +
+              `보이는 영역 y ${v.viewTop}~${v.viewBottom}(scrollY ${v.scrollY}): ${fieldPartText(v, 'label')}, ${fieldPartText(v, 'caret')}` +
+              `(${v.caretLine}번째 줄, 거울 글자 상자 ${glyph(v)}), ${fieldPartText(v, 'error')}; 규칙 room ${v.rule.room}: 레이블~커서 줄 ${v.rule.labelSpan}` +
+              ` → 레이블 ${v.rule.labelFits ? '보여야 함' : '안 보여도 됨'}, 문구 아래끝 - 기준 ${v.rule.errorSpan ?? '-'} → 문구 ${v.rule.errorFits ? '보여야 함' : '안 보여도 됨'}` +
+              ` → ${needs.map((part) => FIELD_PART_NAMES[part]).join('·')} 모두 보임=${needOk}; '${arg.typed}' 입력 → 오류 문구 사라짐 ${cleared}, ` +
+              `${fieldPartText(tv, 'caret')}(scrollY ${tv.scrollY}) 보임=${fieldPartVisible(tv, 'caret')}, ${describeWrites(s)}, 주소 ${s.hash}` +
+              `${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${preStill && still && typedStill ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`
+            if (ok && !pre.ok) blocked(id, `${text} → 제출 직전 상태가 이 사례의 전제가 아니어서 시험하지 못함(미검증)`)
+            else if (ok && !measured) blocked(id, `${text} → 커서 줄 줄 상자와 거울 글자 상자가 어긋나 측정을 믿을 수 없음(미검증)`)
+            else expectThat(id, ok, text)
+          } finally {
+            await context.close().catch(() => {})
+          }
+        },
+        `커서 줄 ${sc.key} ${cond.slug}`,
       )
     }
   }
@@ -3509,6 +3767,53 @@ const noticeText = (m) =>
       `화면 안에서 가린 점 ${m.notice.covered}/${m.notice.total}${m.notice.covered ? ` ${fmt(m.notice.coveredBy)}` : ''})`
     : '안내 없음'
 const closeText = (m) => (m.close ? `'${T.dismiss}' ${rectText(m.close.rect)}(가운데 ${m.close.hit})` : `'${T.dismiss}' 없음`)
+/** 안내가 있으면 '곡 추가' 상태가 안내와의 겹침에 맞는지(겹치면 숨김, 아니면 보임). starNoticeState 값으로 본다 */
+const fabFollows = (m) => m.notice !== null && (m.notice.overlapsFab ? fabHidden(m) : fabShown(m))
+/**
+ * P06 7-4: 화면이 바뀐 뒤 '곡 추가' 상태가 안내와의 겹침에 맞을 때까지(겹치면 숨김, 아니면 보임) 조건 대기하고(최대 LIST_WAIT_MS),
+ * 스크롤이 멈춘 뒤 starNoticeState로 잰다. matched는 시간 안에 맞았는지, size는 잴 때의 창 크기다(판정은 잰 값으로 한다)
+ */
+async function fabFollowState(page, placed) {
+  const matched = await waitFor(
+    page,
+    (addSong) => {
+      const fab = Array.from(document.querySelectorAll('button')).find((b) => b.textContent.replace(/\s+/g, ' ').trim() === addSong) ?? null
+      const box = document.querySelector('[role="alert"]')?.parentElement ?? null
+      if (!fab || !box) return false
+      const a = box.getBoundingClientRect()
+      const b = fab.getBoundingClientRect()
+      const overlaps = a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+      return getComputedStyle(fab).visibility === (overlaps ? 'hidden' : 'visible')
+    },
+    T.addSong,
+    LIST_WAIT_MS,
+  ).then(
+    () => true,
+    () => false,
+  )
+  const still = await waitScrollSettled(page)
+  const m = await starNoticeState(page, placed.starId, placed.pt)
+  const size = await page.evaluate(() => `${window.innerWidth}x${window.innerHeight}`)
+  return { ...m, matched, still, size }
+}
+/**
+ * 손가락 끌기: CDP Input.dispatchTouchEvent로 (x, y)에서 누르고 위로 dy px를 열 번에 나눠 옮긴 뒤 뗀다(dy > 0이면 목록이 위로
+ * 끌려 문서가 아래로 스크롤된다). Playwright에는 터치 끌기가 없고, 합성 스크롤 제스처(synthesizeScrollGesture)는 터치 입력
+ * (gestureSourceType 'touch')으로 보내면 이 환경의 Chromium에서 문서를 움직이지 않아(기본 입력으로는 움직이지만 손가락 끌기가 아니다)
+ * 터치 이벤트를 직접 보낸다. 손을 뗀 뒤 관성 스크롤이 붙을 수 있으므로 부르는 쪽이 스크롤이 멈출 때까지 기다린다
+ */
+async function touchDrag(page, x, y, dy) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (let i = 1; i <= 10; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(y - (dy * i) / 10) }] })
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  } finally {
+    await cdp.detach().catch(() => {})
+  }
+}
 
 async function scenarioP06(origin) {
   const id = 'P06'
@@ -3912,6 +4217,123 @@ async function scenarioP06(origin) {
         else expectThat(id, dismissed && isListHash(s.hash) && !s.form && s.alerts.length === 0 && songTouches(s).length === 0 && fabShown(r), text)
       }),
     '별 실패 안내 닫기',
+  )
+
+  // 7-4. 안내가 '곡 추가'를 가린 채 남아 있는 동안 화면이 바뀌면 '곡 추가'가 따라온다(W3-N3). 7의 끝 카드 준비(390x844, 끝까지 내린
+  //      목록의 마지막 카드 별을 터치해 실패 → 안내가 '곡 추가'와 겹쳐 '곡 추가' 숨음)를 쓴다.
+  //      (a) 창 크기 390x844 → 844x390 → 390x844(화면 회전): scrollY는 그대로라 스크롤 이벤트 없이 창 크기만 바뀐다. 가로 화면에서는
+  //          안내가 화면 아래 밖으로 나가 겹침이 풀리므로 '곡 추가'가 보이고, 세로로 돌아오면 다시 겹쳐 숨어야 한다
+  //      (b) 화면 가운데에서 손가락으로 목록을 300px 위로 끈다(CDP 터치 이벤트). 문서가 새 끝(안내 높이만큼 늘어남)까지 내려가 안내가
+  //          '곡 추가' 위로 비키면 '곡 추가'가 다시 보이고 가운데를 누르면 그 버튼이 눌려야 한다. 안내는 그대로 남고, 끌기는 아무것도
+  //          누르지 않는다(click 0회)
+  //      (c) 마지막으로 '곡 추가' 가운데를 탭하면 곡 추가 폼(#/new)이 열린다(쓰기 0회)
+  //      단계마다 '곡 추가' 상태가 겹침에 맞을 때까지 조건 대기한 뒤 잰다(fabFollowState). 겹침이 실제로 바뀌지 않았으면(전제) 그 단계는
+  //      결과가 맞아도 미검증이다(결과가 틀리면 그대로 실패)
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: MANY_RAW }, async (page) => {
+        await page.goto(`${origin}/`)
+        await waitList(page)
+        const placed = await placeStar(page, starPlaces[0])
+        const where = `390x844 30곡 끝까지 내린 마지막 카드(${placed.starId}) 별 터치 실패`
+        await resetCounters(page)
+        await setFailSongWrites(page, true)
+        await page.touchscreen.tap(placed.pt.x, placed.pt.y)
+        const alerted = await waitFor(
+          page,
+          (msg) => Array.from(document.querySelectorAll('[role="alert"]')).some((a) => a.innerText.includes(msg)),
+          STORAGE_MESSAGE['write-failed'],
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        await setFailSongWrites(page, false)
+        const first = await fabFollowState(page, placed)
+        const stepText = (m) =>
+          `${m.size} scrollY ${m.scrollY}: ${noticeText(m)}, 겹침 ${m.notice?.overlapsFab ?? '-'} → ${fabText(m)}` +
+          `${m.matched ? '' : ' [기대 상태가 시간 안에 나오지 않음]'}${m.still ? '' : ' [스크롤이 멈추지 않음]'}`
+        if (!alerted || first.notice?.overlapsFab !== true) {
+          blocked(id, `${where} → 안내 ${alerted}, ${stepText(first)} → 안내가 '${T.addSong}'와 겹치지 않아 따라가기를 시험하지 못함(미검증)`)
+          return
+        }
+
+        // (a) 창 크기 변경(화면 회전)
+        const steps = [first]
+        for (const viewport of [
+          { width: 844, height: 390 },
+          { width: 390, height: 844 },
+        ]) {
+          await page.setViewportSize(viewport)
+          await waitFor(page, ({ width, height }) => window.innerWidth === width && window.innerHeight === height, viewport, LIST_WAIT_MS).catch(() => {})
+          const m = await fabFollowState(page, placed)
+          steps.push(m)
+          if (viewport.width === 844) await shot(page, 'P06-7-fab-follow-rotated-844x390.png')
+        }
+        const rotateOk = steps.every((m) => fabFollows(m) && m.notice.covered === 0 && m.still)
+        const rotatePre =
+          steps[1].size === '844x390' && steps[1].notice?.overlapsFab === false && steps[2].size === '390x844' && steps[2].notice?.overlapsFab === true
+        const rotateText = `${where} 뒤 창 크기 390x844 → 844x390 → 390x844: ${steps.map(stepText).join(' → ')}`
+        if (rotateOk && !rotatePre) blocked(id, `${rotateText} → 창 크기 변경으로 겹침이 바뀌지 않아 따라가기를 시험하지 못함(미검증)`)
+        else expectThat(id, rotateOk && rotatePre, rotateText)
+
+        // (b) 목록을 손가락으로 위로 끌기
+        await resetCounters(page)
+        const y0 = await page.evaluate(() => Math.round(window.scrollY))
+        const vp = page.viewportSize()
+        await touchDrag(page, Math.round(vp.width / 2), Math.round(vp.height / 2), 300)
+        const moved = await waitFor(page, (y) => Math.round(window.scrollY) !== y, y0, LIST_WAIT_MS).then(
+          () => true,
+          () => false,
+        )
+        const dragged = await fabFollowState(page, placed)
+        let s = await readScreen(page)
+        const dragOk =
+          dragged.still &&
+          dragged.notice !== null &&
+          dragged.notice.covered === 0 &&
+          fabFollows(dragged) &&
+          s.alerts.length === 1 &&
+          s.clicks.length === 0 &&
+          songTouches(s).length === 0 &&
+          isListHash(s.hash)
+        const dragPre = moved && dragged.notice?.overlapsFab === false
+        const dragText =
+          `${where}·창 크기 복귀 뒤 화면 가운데(x ${Math.round(vp.width / 2)}·y ${Math.round(vp.height / 2)})에서 손가락으로 목록을 300px 위로 끎(CDP 터치) → ` +
+          `scrollY ${y0} → ${dragged.scrollY}, ${stepText(dragged)}, 안내 ${s.alerts.length}개, ${describeClicks(s)}, ${describeWrites(s)}, 주소 "${s.hash}"`
+        if (dragOk && !dragPre) blocked(id, `${dragText} → 끌기로 안내가 '${T.addSong}' 자리를 벗어나지 않아 다시 보이는지를 시험하지 못함(미검증)`)
+        else expectThat(id, dragOk && dragPre && fabShown(dragged), dragText)
+        await shot(page, 'P06-7-fab-follow-dragged-390x844.png')
+
+        // (c) 다시 보인 '곡 추가'를 탭(마지막 단계)
+        if (!fabShown(dragged)) {
+          blocked(id, `${where} 뒤 끌기 다음 ${fabText(dragged)} → '${T.addSong}'가 보이지 않아 누르기를 시험하지 못함(미검증)`)
+          return
+        }
+        const center = {
+          x: Math.round((dragged.fab.rect.left + dragged.fab.rect.right) / 2),
+          y: Math.round((dragged.fab.rect.top + dragged.fab.rect.bottom) / 2),
+        }
+        await resetCounters(page)
+        await page.touchscreen.tap(center.x, center.y)
+        const opened = await waitFor(
+          page,
+          (heading) => location.hash === '#/new' && document.querySelector('form') !== null && document.querySelector('header h1')?.textContent.trim() === heading,
+          T.newHeading,
+          LIST_WAIT_MS,
+        ).then(
+          () => true,
+          () => false,
+        )
+        s = await readScreen(page)
+        expectThat(
+          id,
+          opened && s.hash === '#/new' && s.form && s.clicks.length === 1 && s.clicks[0].name === T.addSong && s.clicks[0].detail === 1 && songTouches(s).length === 0,
+          `${where} 뒤 끌기로 다시 보인 '${T.addSong}' 가운데(x ${center.x}·y ${center.y}) 탭 → ${describeScreen(s)}, click ${describeClicks(s)}, ${describeWrites(s)}${waitNote(opened)}`,
+        )
+      }),
+    '별 실패 뒤 곡 추가 따라가기',
   )
 }
 

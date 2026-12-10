@@ -7,8 +7,10 @@
  * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView·window.scrollBy는 최소 동작으로 채운다. 대화상자의 실제 모달 동작·포커스,
  *   브라우저 뒤로가기 차단, 레이아웃(320px·sticky 헤더)은 실제 Chromium 브라우저 확인으로 넘긴다.
  * - 제출 때 첫 오류 필드를 보이게 하는 스크롤은 화면 위치(getBoundingClientRect)와 보이는 영역(innerHeight·visualViewport)을
- *   흉내 내 어느 경우에 얼마나 스크롤하는지(window.scrollBy 호출)만 고정한다. jsdom은 배치를 계산하지 않으므로 실제 위치
- *   (고정 헤더 아래 레이블·커서 줄·오류 문구, 낮은 화면·가로 화면·글자 200%·확대 200%)는 빌드한 앱을 Chromium에서 열어 확인한다.
+ *   흉내 내 어느 경우에 얼마나 스크롤하는지(window.scrollBy 호출)만 고정한다. 가사 칸의 커서 줄은 jsdom에서 복제 칸의 scrollHeight가
+ *   0이라 줄바꿈 수 어림으로 정해지고, 실측 경로는 복제 칸의 scrollHeight만 흉내 내 따로 고정한다. jsdom은 배치를 계산하지 않으므로
+ *   실제 위치(고정 헤더 아래 레이블·커서 줄·오류 문구, 낮은 화면·가로 화면·글자 200%·확대 200%, NBSP 줄의 자동 줄바꿈)는 빌드한
+ *   앱을 Chromium에서 열어 확인한다.
  * - 보이지 않는 문자는 소스에 실제 문자 대신 \u{XXXX} 이스케이프로 적는다.
  */
 import { act, createElement } from 'react'
@@ -493,17 +495,30 @@ describe('필수값 검사(QA 03)', () => {
     expect(button('저장').disabled).toBe(false)
   })
 
-  // 제출 때 첫 오류 필드를 보이게 하는 스크롤(SongFormPage의 revealInvalidField). 브라우저 기본 포커스 스크롤 다음에
-  // 레이블이 고정 헤더에 가려 있으면 내린다(c). 내리면 커서 줄이 화면 아래로 나가 내릴 수 없으면 레이블 대신 커서 줄 위끝을
-  // 지킬 위끝으로 삼는다(c→d). 칸 아래 오류 문구는 지킬 위끝(레이블 또는 커서 줄)과 한 화면에 들어갈 때만 올린다(d).
-  // 화면 위치는 흉내 낸 값이다(placeInvalidField). 실제 위치는 빌드한 앱을 Chromium에서 열어 확인한다(머리말 참고)
-  describe('제출 때 첫 오류 필드 보이기: 헤더 아래끝 + 8px부터 보이는 영역 아래끝까지를 기준으로 한 번만 바로 스크롤', () => {
+  // 제출 때 첫 오류 필드를 보이게 하는 스크롤(SongFormPage의 revealInvalidField). 지킬 범위를 정하고 그 범위를 한 화면
+  // (헤더 아래끝 + 8px ~ 보이는 영역 아래끝)에 넣는 가장 작은 스크롤 한 번으로 맞춘다.
+  // - 위끝: 레이블~입력 위치(가사 칸은 커서 줄)가 한 화면에 들어가면 레이블, 아니면 입력 위치
+  // - 아래끝: 입력 위치. 칸 아래 오류 문구는 위끝~문구가 한 화면에 들어갈 때만 넣는다
+  // - 위끝이 가려져 있으면 위로, 아래끝이 보이는 영역 아래로 나가 있으면 아래로 스크롤한다. 범위가 한 화면보다 크면 위끝을 맞춘다
+  // 브라우저 포커스 스크롤에 기대지 않으므로 커서 줄이 헤더 밑이거나 필드가 화면 아래에 있어도 같은 규칙이다.
+  // 화면 위치는 흉내 낸 값이다(placeInvalidField). 각 사례는 스크롤한 뒤 레이블·입력 위치·문구가 보이는지(shows)도 자료로 적어
+  // 기대 스크롤 양이 뜻한 결과를 내는지 함께 확인한다. 실제 위치는 빌드한 앱을 Chromium에서 열어 확인한다(머리말 참고)
+  describe('제출 때 첫 오류 필드 보이기: 지킬 범위를 헤더 아래끝 + 8px부터 보이는 영역 아래끝까지에 넣는 가장 작은 스크롤 한 번', () => {
+    /** 가사 칸 위 여백·줄 높이(py-3 12px·leading-relaxed 26px) */
+    const PADDING_TOP = 12
+    const LINE_HEIGHT = 26
+
     interface RevealCase {
       name: string
       /** 제목 입력값. 비우면 제목이 첫 오류 필드다 */
       title: string
-      /** 가사 입력값과 커서 위치(가사 칸은 커서 줄을 입력 위치로 본다) */
-      lyrics?: { value: string; caret: number }
+      /**
+       * 가사 입력값과 선택(가사 칸은 커서 줄을 입력 위치로 본다). end·direction이 없으면 caret에 커서만 둔다.
+       * 커서는 선택의 움직이는 끝이다(backward면 caret, 아니면 end)
+       */
+      lyrics?: { value: string; caret: number; end?: number; direction?: 'forward' | 'backward' }
+      /** 가사 칸 안 스크롤(field-sizing을 지원하지 않는 브라우저에서 칸 안을 스크롤한 경우) */
+      lyricsScrollTop?: number
       innerHeight: number
       /** 있으면 window.visualViewport(화면 키보드·확대로 줄거나 옮겨진 보이는 영역) */
       viewport?: { offsetTop: number; height: number }
@@ -512,31 +527,46 @@ describe('필수값 검사(QA 03)', () => {
       error: Span
       /** window.scrollBy의 top(px). null이면 스크롤하지 않는다 */
       scrollTop: number | null
+      /** 스크롤한 뒤 보이는 영역(헤더 아래끝 ~ 보이는 영역 아래끝)에 온전히 들어 있는 부분 */
+      shows: { label: boolean; input: boolean; error: boolean }
+    }
+
+    /** 흉내 낸 배치에서 입력 위치: 제목은 칸, 가사는 커서 줄(커서 앞 줄바꿈 수 × 줄 높이, 칸 안 스크롤만큼 위) */
+    function inputSpan(c: RevealCase): Span {
+      if (c.title === '') return c.control
+      // 가사를 넣지 않은 사례는 빈 가사라 커서가 첫 줄이다
+      const { value, caret, end = caret, direction } = c.lyrics ?? { value: '', caret: 0 }
+      const position = direction === 'backward' ? caret : end
+      const line = value.slice(0, position).split('\n').length
+      const bottom = c.control[0] + PADDING_TOP + line * LINE_HEIGHT - (c.lyricsScrollTop ?? 0)
+      return [bottom - LINE_HEIGHT, bottom]
     }
 
     it.each<RevealCase>([
       {
-        name: 'c) 가사 레이블이 헤더에 가려 있으면 레이블을 헤더 아래 8px로 내린다(위로, 소수점은 바깥쪽으로 반올림)',
+        name: '위로: 가사 레이블이 헤더에 가려 있고 레이블~커서 줄이 한 화면에 들어가면 레이블 위끝을 헤더 아래 8px에 맞춘다(소수점은 바깥쪽으로 반올림)',
         title: '제목만 있음',
         innerHeight: 568,
         label: [30.4, 50.4],
         control: [58.4, 313.4],
         error: [321.4, 340.6],
         scrollTop: -35,
+        shows: { label: true, input: true, error: true },
       },
       {
-        name: 'c) 둘 다 비움: 제목 레이블이 가려 있으면 제목 레이블을 헤더 아래 8px로 내린다',
+        name: '위로: 둘 다 비움: 제목 레이블이 가려 있으면 제목 레이블 위끝을 헤더 아래 8px에 맞춘다',
         title: '',
         innerHeight: 568,
         label: [-20, 0],
         control: [8, 56],
         error: [64, 83.2],
         scrollTop: -85,
+        shows: { label: true, input: true, error: true },
       },
       {
-        // 빈 줄 40개 = 41줄(줄 높이 26px). 레이블을 내리면(793px) 커서 줄 아래끝(-700 + 12 + 41×26 = 378)이 378 + 793 > 844로
-        // 화면 밖에 나간다. 오류 문구 아래끝 419.2 ≤ 844로 문구는 이미 보인다
-        name: 'c) 레이블을 내릴 수 없고 오류 문구가 이미 보이면 스크롤하지 않는다(빈 줄 40개 끝에 커서: 레이블을 내리면 커서 줄이 화면 아래로 나간다)',
+        // 빈 줄 40개 = 41줄(줄 높이 26px). 레이블~커서 줄(-728 ~ 378) 1106px > 한 화면 779px(65~844)이라 커서 줄(352~378)부터 지킨다.
+        // 커서 줄~문구 아래끝 67.2px는 들어가고 이미 보인다
+        name: '스크롤 없음: 레이블~커서 줄이 한 화면에 들어가지 않으면 커서 줄부터 지키고, 커서 줄·오류 문구가 이미 보이면 움직이지 않는다(빈 줄 40개 끝에 커서)',
         title: '제목',
         lyrics: { value: '\n'.repeat(40), caret: 40 },
         innerHeight: 844,
@@ -544,12 +574,13 @@ describe('필수값 검사(QA 03)', () => {
         control: [-700, 392],
         error: [400, 419.2],
         scrollTop: null,
+        shows: { label: false, input: true, error: true },
       },
       {
         // Chromium 320x568 실측과 같은 배치: 포커스 스크롤이 커서를 화면 아래끝에 맞춰 커서 줄(-507 + 12 + 40×26 = 545 ~ 571)이
-        // 맨 아래에 있고 오류 문구(591~610.3)는 화면 밖이다. 레이블을 내리면(600px) 커서 줄이 화면 밖에 나간다.
-        // 커서 줄 위끝~문구 아래끝 65.3px ≤ 보이는 높이 503px(65~568) → 610.3 - 568 = 42.3 → 43
-        name: 'c→d) 커서 줄~오류 문구가 한 화면에 들어가면 문구 아래끝까지 아래로 스크롤한다(레이블을 내릴 수 없음: 빈 줄 40개 끝에 커서, 소수점은 바깥쪽으로 반올림)',
+        // 맨 아래에 있고 오류 문구(591~610.3)는 화면 밖이다. 레이블~커서 줄 1106px > 503px(65~568)이라 커서 줄부터 지킨다.
+        // 커서 줄 위끝~문구 아래끝 65.3px ≤ 503px → 610.3 - 568 = 42.3 → 43
+        name: '아래로: 레이블~커서 줄이 한 화면에 들어가지 않고 커서 줄~오류 문구는 들어가면 문구 아래끝까지 스크롤한다(빈 줄 40개 끝에 커서, 소수점은 바깥쪽으로 반올림)',
         title: '제목',
         lyrics: { value: '\n'.repeat(40), caret: 40 },
         innerHeight: 568,
@@ -557,22 +588,25 @@ describe('필수값 검사(QA 03)', () => {
         control: [-507, 583],
         error: [591, 610.3],
         scrollTop: 43,
+        shows: { label: false, input: true, error: true },
       },
       {
-        // 화면 키보드로 보이는 높이가 120px(헤더 아래 55px). 커서 줄(-955 + 12 + 40×26 = 97 ~ 123)부터 문구 아래끝(162.2)까지
-        // 65.2px > 55px라 문구를 보이면 커서 줄이 헤더 밑으로 간다(기준을 커서 줄 아래끝 123으로 잘못 잡으면 39.2px라 스크롤한다)
-        name: 'c→d) 커서 줄~오류 문구가 한 화면에 들어가지 않으면 스크롤하지 않는다(레이블을 내릴 수 없음: 보이는 높이 120px)',
+        // 화면 키보드로 보이는 높이가 120px(한 화면 55px). 커서 줄(-958 + 12 + 41×26 = 94 ~ 120)은 다 보이고, 커서 줄부터 문구
+        // 아래끝(159.2)까지 65.2px > 55px라 문구를 보이면 커서 줄이 헤더 밑으로 간다(기준을 커서 줄 아래끝 120으로 잘못 잡으면
+        // 39.2px라 스크롤한다). 커서 줄 일부가 가려진 경우는 아래 '그만큼만' 사례
+        name: '스크롤 없음: 커서 줄~오류 문구가 한 화면에 들어가지 않으면 문구 때문에 스크롤하지 않는다(보이는 높이 120px, 커서 줄은 다 보임)',
         title: '제목',
         lyrics: { value: '\n'.repeat(40), caret: 40 },
         innerHeight: 568,
         viewport: { offsetTop: 0, height: 120 },
-        label: [-983, -963],
-        control: [-955, 135],
-        error: [143, 162.2],
+        label: [-986, -966],
+        control: [-958, 132],
+        error: [140, 159.2],
         scrollTop: null,
+        shows: { label: false, input: true, error: false },
       },
       {
-        name: 'c) 커서가 첫 줄이면(빈 줄 40개 앞에 커서) 레이블을 헤더 아래 8px로 내린다',
+        name: '위로: 커서가 첫 줄이면(빈 줄 40개 앞에 커서) 레이블 위끝을 헤더 아래 8px에 맞춘다',
         title: '제목',
         lyrics: { value: '\n'.repeat(40), caret: 0 },
         innerHeight: 844,
@@ -580,39 +614,43 @@ describe('필수값 검사(QA 03)', () => {
         control: [-700, 392],
         error: [400, 419.2],
         scrollTop: -793,
+        shows: { label: true, input: true, error: false },
       },
       {
-        // 레이블 위끝~문구 아래끝 333.4px ≤ 보이는 높이 503px(65~568)
-        name: 'd) 레이블과 오류 문구가 한 화면에 들어가면 문구 아래끝이 보이는 영역 아래끝에 닿게 아래로 스크롤한다',
+        // 레이블 위끝~문구 아래끝 333.4px ≤ 한 화면 503px(65~568)
+        name: '아래로: 레이블~오류 문구가 한 화면에 들어가면 문구 아래끝이 보이는 영역 아래끝에 닿게 스크롤한다',
         title: '제목만 있음',
         innerHeight: 568,
         label: [257, 277],
         control: [285, 563.2],
         error: [571.2, 590.4],
         scrollTop: 23,
+        shows: { label: true, input: true, error: true },
       },
       {
-        // 가로 화면 등: 레이블 위끝~문구 아래끝 343.2px > 보이는 높이 255px(65~320). 문구를 보이면 레이블이 헤더 밑으로 간다
-        name: 'd) 레이블과 오류 문구가 한 화면에 들어가지 않으면 스크롤하지 않는다(레이블·입력 위치를 지킨다)',
+        // 가로 화면 등: 레이블 위끝~문구 아래끝 343.2px > 한 화면 255px(65~320). 문구를 보이면 레이블이 헤더 밑으로 간다
+        name: '스크롤 없음: 레이블~오류 문구가 한 화면에 들어가지 않으면 문구 때문에 스크롤하지 않는다(레이블·커서 줄을 지킨다)',
         title: '제목만 있음',
         innerHeight: 320,
         label: [70, 90],
         control: [98, 386],
         error: [394, 413.2],
         scrollTop: null,
+        shows: { label: true, input: true, error: false },
       },
       {
-        name: '이미 보이면(레이블 위끝이 헤더 아래 8px, 문구 아래끝이 보이는 영역 아래끝) 스크롤하지 않는다',
+        name: '스크롤 없음: 이미 보이면(레이블 위끝이 헤더 아래 8px, 문구 아래끝이 보이는 영역 아래끝)',
         title: '제목만 있음',
         innerHeight: 568,
         label: [65, 85],
         control: [93, 540.8],
         error: [548.8, 568],
         scrollTop: null,
+        shows: { label: true, input: true, error: true },
       },
       {
         // innerHeight(844) 기준이면 문구가 보이는 것으로 잘못 판단한다
-        name: 'd) 보이는 영역은 visualViewport 기준이다(화면 키보드로 높이 400): 문구가 그 아래로 나가면 아래로 스크롤',
+        name: '아래로: 보이는 영역은 visualViewport 기준이다(화면 키보드로 높이 400): 문구가 그 아래로 나가면 스크롤한다',
         title: '제목만 있음',
         innerHeight: 844,
         viewport: { offsetTop: 0, height: 400 },
@@ -620,10 +658,11 @@ describe('필수값 검사(QA 03)', () => {
         control: [128, 383],
         error: [391, 410.2],
         scrollTop: 11,
+        shows: { label: true, input: true, error: true },
       },
       {
         // 확대해 아래로 옮겨 본 경우: 고정 헤더(0~57)는 보이는 영역(200~600) 위에 있다
-        name: 'c) visualViewport가 헤더 아래로 옮겨져 있으면 그 위끝 + 8px 아래로 레이블을 내린다',
+        name: '위로: visualViewport가 헤더 아래로 옮겨져 있으면 그 위끝 + 8px에 레이블 위끝을 맞춘다',
         title: '제목만 있음',
         innerHeight: 844,
         viewport: { offsetTop: 200, height: 400 },
@@ -631,6 +670,149 @@ describe('필수값 검사(QA 03)', () => {
         control: [218, 473],
         error: [481, 500.2],
         scrollTop: -18,
+        shows: { label: true, input: true, error: true },
+      },
+      {
+        // Chromium 320x568 실측(탭으로 21번째 줄에 커서를 두고 문서를 밀어 그 줄이 헤더 밑에 가린 뒤 저장): 커서 줄 29~55(헤더 0~57).
+        // 포커스·커서 드러내기는 커서가 뷰포트 안이라 움직이지 않는다. 레이블~커서 줄 586px > 503px라 커서 줄부터 지키고,
+        // 커서 줄~문구 585.3px > 503px라 문구는 넣지 않는다 → 29 - 65 = -36
+        name: '위로: 커서 줄이 헤더 밑에 가려 있고 레이블~커서 줄이 한 화면에 들어가지 않으면 커서 줄 위끝을 헤더 아래 8px에 맞춘다(문구는 한 화면에 들어가지 않아 화면 밖에 둔다)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 20 },
+        innerHeight: 568,
+        label: [-531, -511],
+        control: [-503, 587],
+        error: [595, 614.3],
+        scrollTop: -36,
+        shows: { label: false, input: true, error: false },
+      },
+      {
+        // 빈 줄 30개(31줄), 21번째 줄에 커서. 커서 줄 29~55가 헤더 밑이고 커서 줄~문구 아래끝 325.3px ≤ 503px라 문구까지 지킨다.
+        // 위끝(커서 줄)을 맞추는 한 번의 스크롤 뒤 문구(371~390.3)도 보인다
+        name: '위로: 커서 줄이 헤더 밑에 가려 있고 커서 줄~오류 문구가 한 화면에 들어가면 한 번의 스크롤로 커서 줄과 문구가 함께 보인다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(30), caret: 20 },
+        innerHeight: 568,
+        label: [-531, -511],
+        control: [-503, 327],
+        error: [335, 354.3],
+        scrollTop: -36,
+        shows: { label: false, input: true, error: true },
+      },
+      {
+        // 가로 568x320에서 입력한 뒤 폼 맨 위로 올라가 저장(포커스 스크롤이 없거나 덜 된 경우): 가사 필드가 보이는 영역 아래에 있다.
+        // 레이블~커서 줄(377~443) 66px는 한 화면 255px에 들어가고 문구까지(1145.3px)는 들어가지 않는다 → 443 - 320 = 123
+        name: '아래로: 가사 필드가 보이는 영역 아래에 있으면 레이블~커서 줄이 보이게 스크롤한다(빈 줄 40개 앞에 커서, 문구는 한 화면에 들어가지 않음)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        innerHeight: 320,
+        label: [377, 397],
+        control: [405, 1495],
+        error: [1503, 1522.3],
+        scrollTop: 123,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // 레이블~문구 아래끝 310.2px ≤ 503px → 910.2 - 568 = 342.2 → 343
+        name: '아래로: 가사 필드가 보이는 영역 아래에 있고 레이블~오류 문구가 한 화면에 들어가면 문구 아래끝까지 스크롤한다',
+        title: '제목만 있음',
+        innerHeight: 568,
+        label: [600, 620],
+        control: [628, 883],
+        error: [891, 910.2],
+        scrollTop: 343,
+        shows: { label: true, input: true, error: true },
+      },
+      {
+        // 빈 줄 40개 끝에 커서: 레이블~커서 줄(377~1483) 1106px > 255px라 커서 줄(1457~1483)부터 지키고, 커서 줄~문구 65.3px는
+        // 들어간다 → 1522.3 - 320 = 1202.3 → 1203
+        name: '아래로: 가사 필드가 보이는 영역 아래에 있고 레이블~커서 줄이 한 화면에 들어가지 않으면 커서 줄~오류 문구를 보인다(빈 줄 40개 끝에 커서)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        innerHeight: 320,
+        label: [377, 397],
+        control: [405, 1495],
+        error: [1503, 1522.3],
+        scrollTop: 1203,
+        shows: { label: false, input: true, error: true },
+      },
+      {
+        // 둘 다 비움, 보이는 높이 160px(한 화면 95px): 레이블~칸(230~306) 76px는 들어가고 문구까지(103.2px)는 들어가지 않는다
+        // → 306 - 160 = 146
+        name: '아래로: 제목 필드가 보이는 영역 아래에 있어도 같은 규칙이다(레이블~칸은 들어가고 문구는 들어가지 않음)',
+        title: '',
+        innerHeight: 568,
+        viewport: { offsetTop: 0, height: 160 },
+        label: [230, 250],
+        control: [258, 306],
+        error: [314, 333.2],
+        scrollTop: 146,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // 화면 키보드로 보이는 높이 120px: 커서 줄(97~123) 아래 3px가 가려져 있다. 커서 줄~문구(65.2px)는 한 화면 55px에
+        // 들어가지 않으므로 커서 줄이 다 보일 만큼만 스크롤한다
+        name: '아래로: 커서 줄 일부가 보이는 영역 아래(화면 키보드)에 가려 있으면 그만큼만 스크롤한다(커서 줄~문구는 한 화면에 들어가지 않음)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        innerHeight: 568,
+        viewport: { offsetTop: 0, height: 120 },
+        label: [-983, -963],
+        control: [-955, 135],
+        error: [143, 162.2],
+        scrollTop: 3,
+        shows: { label: false, input: true, error: false },
+      },
+      {
+        // 보이는 높이 100px(한 화면 35px)에 높이 48px 제목 칸: 아래끝(148)에 맞추면 위끝이 헤더 밑(52)으로 간다.
+        // 위끝(100)을 헤더 아래 8px(65)에 맞추고 칸 아래쪽은 잘린다(입력 위치를 온전히 보일 수 없는 극단적인 경우)
+        name: '위끝 맞춤: 입력 위치가 한 화면보다 크면(보이는 높이 100px에 높이 48px 제목 칸) 칸 위끝을 헤더 아래 8px에 맞춘다',
+        title: '',
+        innerHeight: 568,
+        viewport: { offsetTop: 0, height: 100 },
+        label: [72, 92],
+        control: [100, 148],
+        error: [156, 175.2],
+        scrollTop: 35,
+        shows: { label: false, input: false, error: false },
+      },
+      {
+        // 빈 줄 40개 전체를 앞쪽으로 선택: 커서(움직이는 끝)는 끝 줄이다. 첫 줄로 잘못 보면 레이블을 내린다(-793)
+        name: '선택 방향: 앞쪽으로 넓힌 선택(forward)은 selectionEnd가 커서다(빈 줄 40개 전체 선택 → 끝 줄, 커서 줄·문구가 이미 보임)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0, end: 40, direction: 'forward' },
+        innerHeight: 844,
+        label: [-728, -708],
+        control: [-700, 392],
+        error: [400, 419.2],
+        scrollTop: null,
+        shows: { label: false, input: true, error: true },
+      },
+      {
+        // 같은 선택을 뒤쪽으로: 커서는 첫 줄이라 레이블~커서 줄이 한 화면에 들어간다
+        name: '선택 방향: 뒤쪽으로 넓힌 선택(backward)은 selectionStart가 커서다(빈 줄 40개 전체 선택 → 첫 줄, 레이블을 헤더 아래 8px에)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0, end: 40, direction: 'backward' },
+        innerHeight: 844,
+        label: [-728, -708],
+        control: [-700, 392],
+        error: [400, 419.2],
+        scrollTop: -793,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // field-sizing을 지원하지 않는 브라우저: 칸(128~383)이 늘어나지 않고 안에서 끝까지 스크롤(831px)해 끝 줄의 커서가 칸 안
+        // 349~375에 보인다. 칸 안 스크롤을 빼지 않으면 커서 줄을 1180~1206으로 잘못 보고 아래로 크게 스크롤한다
+        name: '스크롤 없음: 가사 칸 안을 스크롤한 경우 커서 줄은 칸 안 스크롤만큼 위에 있다(레이블·커서 줄·문구가 이미 보임)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        lyricsScrollTop: 831,
+        innerHeight: 568,
+        label: [100, 120],
+        control: [128, 383],
+        error: [391, 410.2],
+        scrollTop: null,
+        shows: { label: true, input: true, error: true },
       },
     ])('$name', async (c) => {
       seed([SONG_B])
@@ -638,15 +820,20 @@ describe('필수값 검사(QA 03)', () => {
       await type('곡 제목', c.title)
       if (c.lyrics) {
         await type('가사', c.lyrics.value)
-        field('가사').setSelectionRange(c.lyrics.caret, c.lyrics.caret)
+        field('가사').setSelectionRange(c.lyrics.caret, c.lyrics.end ?? c.lyrics.caret, c.lyrics.direction)
       }
       // jsdom은 Tailwind CSS를 읽지 않으므로 가사 칸의 위 여백·줄 높이(py-3 12px·leading-relaxed 26px)를 인라인으로 준다.
-      // 테두리는 실제 칸과 같이 0이다(Tailwind preflight가 테두리를 0으로 두고, 경계 ring은 box-shadow라 배치에 들어가지 않는다)
+      // 테두리는 실제 칸과 같이 0이다(Tailwind preflight가 테두리를 0으로 두고, 경계 ring은 box-shadow라 배치에 들어가지 않는다).
+      // jsdom은 배치를 계산하지 않아 복제 칸의 scrollHeight가 0이므로 커서 줄은 줄바꿈 수로 어림하는 경로를 탄다(실측 경로는 아래 시험)
       Object.assign(field('가사').style, {
         borderTopWidth: '0px',
-        paddingTop: '12px',
-        lineHeight: '26px',
+        paddingTop: `${PADDING_TOP}px`,
+        lineHeight: `${LINE_HEIGHT}px`,
       })
+      if (c.lyricsScrollTop !== undefined) {
+        const scrolled = c.lyricsScrollTop
+        Object.defineProperty(field('가사'), 'scrollTop', { configurable: true, get: () => scrolled })
+      }
       const focused = c.title === '' ? '곡 제목' : '가사'
       const control = field(focused)
       vi.stubGlobal('innerHeight', c.innerHeight)
@@ -666,9 +853,215 @@ describe('필수값 검사(QA 03)', () => {
         expect(scrollBy).not.toHaveBeenCalled()
       } else {
         expect(scrollBy.mock.calls).toEqual([[{ top: c.scrollTop, behavior: 'instant' }]])
-        // 포커스를 먼저 옮긴 뒤(브라우저 기본 포커스 스크롤 다음) 맞춘다
+        // 포커스를 먼저 옮긴 뒤 맞춘다
         expect(focusedAtScroll).toEqual([control])
       }
+      // 자료 확인: 기대 스크롤 뒤 각 부분이 보이는 영역(헤더 아래끝 ~ 보이는 영역 아래끝)에 온전히 들어 있는지
+      const dy = c.scrollTop ?? 0
+      const viewTop = Math.max(HEADER_SPAN[1], c.viewport?.offsetTop ?? 0)
+      const viewBottom = c.viewport ? c.viewport.offsetTop + c.viewport.height : c.innerHeight
+      const shown = (span: Span) => span[0] - dy >= viewTop && span[1] - dy <= viewBottom
+      expect({ label: shown(c.label), input: shown(inputSpan(c)), error: shown(c.error) }).toEqual(c.shows)
+    })
+
+    // ── 커서 줄 실측(복제 칸) ──
+    // 실제 브라우저에서는 커서 앞 글자만 넣은 보이지 않는 복제 textarea의 scrollHeight로 커서 줄을 잰다. jsdom은 배치를 계산하지
+    // 않으므로 복제 칸(aria-hidden textarea)의 scrollHeight만 흉내 낸다: 값의 줄마다, 글자(NBSP 등)를 한 글자 8px로 놓아 복제 칸
+    // 내용 폭(box-sizing·width·좌우 여백·테두리로 계산)에 넘치는 만큼 여러 줄로 센다. 실제 칸의 배치도 같은 규칙으로 정한다
+    // (내용 폭 = clientWidth - 좌우 여백). 그래서 복제 칸이 실제 칸과 같은 폭으로 줄을 바꿔야 기대한 스크롤이 나온다
+
+    /** 흉내 낸 글자 폭(px) */
+    const GLYPH_WIDTH = 8
+
+    /** text가 내용 폭 width에서 차지하는 줄 수(줄바꿈마다, 넘치는 줄은 여러 줄로) */
+    function wrappedLines(text: string, width: number): number {
+      return text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil((line.length * GLYPH_WIDTH) / width)), 0)
+    }
+
+    /** 복제 칸의 내용 폭: 인라인 스타일의 box-sizing·width·좌우 여백·좌우 테두리 */
+    function probeContentWidth(probe: HTMLTextAreaElement): number {
+      const style = probe.style
+      const value = (name: string) => parseFloat(style.getPropertyValue(name)) || 0
+      const width = value('width')
+      if (style.getPropertyValue('box-sizing') !== 'border-box') return width
+      return width - value('padding-left') - value('padding-right') - value('border-left-width') - value('border-right-width')
+    }
+
+    interface ProbeSnapshot {
+      parent: Element | null
+      ariaHidden: string | null
+      tabIndex: number
+      id: string
+      name: string
+      describedBy: string | null
+      value: string
+      style: Record<string, string>
+    }
+
+    /** 흉내 낸 가사 칸: 폭 280px(border-box), 좌우 여백 16px, 위아래 12px, 줄 높이 26px. scrollbar만큼 clientWidth가 좁다 */
+    function layOutLyricsBox(lyrics: HTMLTextAreaElement, scrollbar: number) {
+      Object.assign(lyrics.style, {
+        boxSizing: 'border-box',
+        width: '280px',
+        paddingTop: `${PADDING_TOP}px`,
+        paddingBottom: `${PADDING_TOP}px`,
+        paddingLeft: '16px',
+        paddingRight: '16px',
+        borderTopWidth: '0px',
+        borderLeftWidth: '0px',
+        borderRightWidth: '0px',
+        lineHeight: `${LINE_HEIGHT}px`,
+        fontSize: '16px',
+        fontFamily: 'sans-serif',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'keep-all',
+        overflowWrap: 'anywhere',
+        letterSpacing: '0.5px',
+        tabSize: '4',
+      })
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function offsetWidth(this: HTMLElement) {
+        return this === lyrics ? 280 : 0
+      })
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function clientWidth(this: Element) {
+        return this === lyrics ? 280 - scrollbar : 0
+      })
+      const probes: ProbeSnapshot[] = []
+      vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function scrollHeight(this: Element) {
+        if (!(this instanceof HTMLTextAreaElement) || this.getAttribute('aria-hidden') !== 'true') return 0
+        const style: Record<string, string> = {}
+        for (let i = 0; i < this.style.length; i += 1) style[this.style[i]] = this.style.getPropertyValue(this.style[i])
+        probes.push({
+          parent: this.parentElement,
+          ariaHidden: this.getAttribute('aria-hidden'),
+          tabIndex: this.tabIndex,
+          id: this.id,
+          name: this.name,
+          describedBy: this.getAttribute('aria-describedby'),
+          value: this.value,
+          style,
+        })
+        const padding = (parseFloat(this.style.paddingTop) || 0) + (parseFloat(this.style.paddingBottom) || 0)
+        return padding + wrappedLines(this.value, probeContentWidth(this)) * LINE_HEIGHT
+      })
+      return probes
+    }
+
+    it.each([
+      {
+        // Chromium 320x568 WC2와 같은 경우: U+00A0 1200개 + 줄바꿈 10개, 커서는 끝. 줄바꿈 수로는 11번째 줄이지만 NBSP 줄이
+        // 39줄로 나뉘어 커서는 49번째 줄이다. 포커스 스크롤이 커서 줄을 화면 아래끝(542~568)에 맞춘 배치에서, 어림으로는
+        // 레이블~커서 줄(326px)이 한 화면에 들어가 레이블을 내리지만(-811, 커서 줄이 화면 아래로 나간다), 실측으로는
+        // 1314px라 커서 줄부터 지키고 커서 줄~문구(65.3px)를 보인다 → 607.3 - 568 = 39.3 → 40
+        name: 'NBSP만 있는 긴 줄이 칸 폭에서 여러 줄로 나뉘면 그 줄 수로 커서 줄을 잡는다(줄바꿈 수로 어림하면 레이블을 내려 커서 줄이 화면 아래로 나간다)',
+        nbsp: 1200,
+        newlines: 10,
+        scrollbar: 0,
+        scrollTop: 40,
+      },
+      {
+        // 실제 칸에 세로 스크롤바 15px(내용 폭 233px): NBSP 300개가 11줄 + 줄바꿈 7개 = 18번째 줄. 레이블(60~80)~커서 줄(542~568)
+        // 508px > 503px라 커서 줄부터 지키고 문구까지 보인다(40). 복제 칸 폭에서 스크롤바를 빼지 않거나(내용 248px → 10줄)
+        // 좌우 여백을 옮기지 않으면(265px → 10줄) 17번째 줄로 잘못 잡아 레이블~커서 줄이 들어간다고 보고 위로 스크롤한다(-5)
+        name: '복제 칸은 실제 칸과 같은 내용 폭으로 줄을 바꾼다(세로 스크롤바 폭을 빼고 좌우 여백을 옮긴다)',
+        nbsp: 300,
+        newlines: 7,
+        scrollbar: 15,
+        scrollTop: 40,
+      },
+    ])('실측: $name', async (c) => {
+      seed([SONG_B])
+      await openNewDirect()
+      await type('곡 제목', '제목')
+      const value = '\u{A0}'.repeat(c.nbsp) + '\n'.repeat(c.newlines)
+      await type('가사', value)
+      const lyrics = field('가사') as HTMLTextAreaElement
+      lyrics.setSelectionRange(value.length, value.length)
+      const probes = layOutLyricsBox(lyrics, c.scrollbar)
+      // 포커스 스크롤이 커서 줄을 보이는 영역 아래끝(568)에 맞춘 배치. 실제 칸의 줄 수는 실제 내용 폭(clientWidth - 좌우 여백)으로 센다
+      const lines = wrappedLines(value, 280 - c.scrollbar - 32)
+      const controlTop = 568 - PADDING_TOP - lines * LINE_HEIGHT
+      const controlBottom = controlTop + 2 * PADDING_TOP + lines * LINE_HEIGHT
+      vi.stubGlobal('innerHeight', 568)
+      placeInvalidField(lyrics, {
+        label: [controlTop - 28, controlTop - 8],
+        control: [controlTop, controlBottom],
+        error: [controlBottom + 8, controlBottom + 27.3],
+      })
+      const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+
+      await save()
+
+      // 복제 칸을 실제로 재서 썼다(커서 앞 글자 전부)
+      expect(probes.map((probe) => probe.value)).toEqual([value])
+      expect(scrollBy.mock.calls).toEqual([[{ top: c.scrollTop, behavior: 'instant' }]])
+    })
+
+    it('실측: 복제 칸은 body 끝에 잠깐 붙여 재고 바로 지운다(보이지 않고 포커스·보조기기에 나타나지 않으며, 줄바꿈에 영향을 주는 스타일과 스크롤바를 뺀 폭만 옮긴다). 포커스·입력값·선택은 그대로다', async () => {
+      seed([SONG_B])
+      await openNewDirect()
+      await type('곡 제목', '제목')
+      const value = '\n\n' + '\u{A0}'.repeat(50) + '\n\u{3000}\n'
+      await type('가사', value)
+      const lyrics = field('가사') as HTMLTextAreaElement
+      // 뒤쪽으로 넓힌 선택: 커서(움직이는 끝)는 2번 자리다
+      lyrics.setSelectionRange(2, 40, 'backward')
+      const probes = layOutLyricsBox(lyrics, 15)
+      vi.stubGlobal('innerHeight', 568)
+      placeInvalidField(lyrics, { label: [100, 120], control: [128, 383], error: [391, 410.2] })
+      vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+
+      await save()
+
+      expect(probes).toHaveLength(1)
+      const [probe] = probes
+      expect(probe.parent).toBe(document.body)
+      expect({
+        ariaHidden: probe.ariaHidden,
+        tabIndex: probe.tabIndex,
+        id: probe.id,
+        name: probe.name,
+        describedBy: probe.describedBy,
+        value: probe.value,
+      }).toEqual({ ariaHidden: 'true', tabIndex: -1, id: '', name: '', describedBy: null, value: '\n\n' })
+      expect(probe.style).toMatchObject({
+        // 보이지 않고 누를 수 없으며 문서 흐름 밖(왼쪽 위)에 있다
+        position: 'absolute',
+        top: '0px',
+        left: '0px',
+        visibility: 'hidden',
+        'pointer-events': 'none',
+        resize: 'none',
+        // 높이 0, 늘어나지 않음: 내용 높이가 scrollHeight로만 나온다. 위아래 여백·테두리 0
+        height: '0px',
+        'min-height': '0px',
+        'max-height': 'none',
+        'field-sizing': 'fixed',
+        'overflow-y': 'hidden',
+        'padding-top': '0px',
+        'padding-bottom': '0px',
+        'border-top-width': '0px',
+        'border-bottom-width': '0px',
+        // 실제 칸의 상자 기준과 내용 폭: 계산된 width 280px에서 세로 스크롤바 15px를 뺀다, 좌우 여백은 그대로
+        'box-sizing': 'border-box',
+        width: '265px',
+        'padding-left': '16px',
+        'padding-right': '16px',
+        // 글꼴·줄 높이·공백과 줄바꿈 규칙·간격
+        'font-size': '16px',
+        'font-family': 'sans-serif',
+        'line-height': '26px',
+        'word-break': 'keep-all',
+        'overflow-wrap': 'anywhere',
+        'letter-spacing': '0.5px',
+        'tab-size': '4',
+      })
+      // pre-wrap(jsdom은 white-space를 두 속성으로 나눠 둔다)
+      expect([probe.style['white-space-collapse'], probe.style['text-wrap-mode']]).toEqual(['preserve', 'wrap'])
+      // 잰 뒤에는 남지 않는다. 실제 칸의 포커스·입력값·선택은 그대로다
+      expect(document.querySelectorAll('textarea')).toHaveLength(1)
+      expect(document.activeElement).toBe(lyrics)
+      expect(lyrics.value).toBe(value)
+      expect([lyrics.selectionStart, lyrics.selectionEnd, lyrics.selectionDirection]).toEqual([2, 40, 'backward'])
     })
   })
 
