@@ -38,6 +38,7 @@ function readEntry(songId: string): ViewerEntry {
 /**
  * 가사 뷰어 화면. 화면 높이(h-dvh)에 고정하고 가사 본문만 세로로 스크롤해,
  * 가사를 끝까지 내려도 상단 헤더의 버튼(목록 복귀·즐겨찾기·수정·삭제)이 항상 보이고 눌린다.
+ * 쓰기 실패 안내도 가사 영역 안에만 겹쳐 띄우므로 헤더를 가리지 않는다.
  */
 export default function SongViewerPage({ songId }: SongViewerPageProps) {
   // App이 곡 ID를 key로 넘기므로 곡이 바뀌면 새로 마운트된다. 들어올 때 한 번 읽는다
@@ -187,18 +188,21 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
   }
 
   return (
-    // relative: 쓰기 실패 안내를 가사 위에 겹쳐 띄우는 기준(ViewerActionFailureNotice 참고)
-    <div className="relative flex h-dvh flex-col overflow-hidden">
+    <div className="flex h-dvh flex-col overflow-hidden">
       {/*
         헤더: 목록 복귀 → 곡 제목 → 즐겨찾기 → 곡 수정 → 곡 삭제(문서 순서 = Tab 순서, 제목은 포커스되지 않는다).
         아이콘 버튼 네 개(각 48px)를 고정 폭으로 두고 제목만 남는 폭에서 말줄임한다. 320px 폭에서도 제목에 약 110px가 남는다.
-        글자를 키우거나(버튼 크기도 rem이라 함께 커진다) 화면을 확대해 폭이 모자라면, 제목은 최소 6rem을 지키고 즐겨찾기·수정·삭제
-        묶음이 다음 줄 오른쪽으로 내려간다(flex-wrap·ml-auto). 한 줄에 우겨 넣으면 제목이 0px로 줄고 오른쪽 버튼이 잘린다.
+        글자를 키우거나(버튼 크기도 rem이라 함께 커진다) 화면을 확대해 제목 자리가 3rem(제목 글자 약 2.7자)보다 좁아질 때만
+        즐겨찾기·수정·삭제 묶음이 다음 줄 오른쪽으로 내려가고(flex-wrap·제목 flex-basis 3rem·묶음 ml-auto), 제목은 첫 줄에서
+        목록 복귀 옆 폭을 다 쓴다. 한 줄에 우겨 넣으면 제목이 0px로 줄고 오른쪽 버튼이 화면 밖으로 잘린다.
+        기준을 3rem으로 낮게 잡은 이유: 두 줄이 되면 가사 영역이 버튼 한 줄 높이(3.5rem, 글자 2배에서 112px)만큼 줄어든다.
+        이 화면에서 가장 중요한 것은 가사라, 제목 앞 몇 글자가 보이는 동안은 한 줄을 지킨다. 한 줄에 필요한 폭은 16rem(좌우 여백·간격
+        1rem + 버튼 넷 12rem + 제목 3rem)이라 기본 글자의 280·300px 폭, 글자 1.5배의 390px 폭, 글자 2배의 568px 가로 화면은 한 줄이다.
         오른쪽 여백(pr-1)이 좁은 이유: 아이콘이 48px 영역 가운데 있어 아이콘 오른쪽 끝은 화면 끝에서 16px 안쪽이다
       */}
       <header className="flex shrink-0 flex-wrap items-center gap-x-1 border-b border-white/10 pt-[env(safe-area-inset-top,0px)] pr-1 pl-1">
         <BackToListButton />
-        <h1 className="min-w-0 flex-[1_1_6rem] truncate text-lg font-semibold">{title}</h1>
+        <h1 className="min-w-0 flex-[1_1_3rem] truncate text-lg font-semibold">{title}</h1>
         <div className="ml-auto flex shrink-0 items-center">
           <button
             ref={favoriteButtonRef}
@@ -227,31 +231,39 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
         </div>
       </header>
 
-      <main
-        ref={lyricsRef}
-        tabIndex={0}
-        aria-label="가사"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-focus/60"
-      >
-        <div className="lyrics-scroll-end px-5 pt-6">
-          {/* 일반 텍스트로 넣는다(HTML로 해석하지 않음). 줄바꿈·들여쓰기·빈 줄은 .lyrics-text가 그대로 보인다.
-              저장소는 가사가 비어 있는 곡을 손상으로 보고 내보내지 않으므로 가사는 항상 있다 */}
-          <p className="lyrics-text leading-[1.7]" style={{ fontSize: `${fontSize}px` }}>
-            {song.lyrics}
-          </p>
-        </div>
-      </main>
+      {/*
+        가사 영역 상자: 헤더 아래 남는 높이를 모두 쓰고 가사 본문과 쓰기 실패 안내를 담는다. relative인 이 상자가 안내를 겹쳐 띄우는
+        기준이라, 안내는 가사 영역 아래쪽에 붙고 높이도 이 상자를 넘지 않는다(ViewerActionFailureNotice 참고). 뷰어 전체를 기준으로
+        띄우면 글자를 키운 작은 화면에서 안내가 위로 자라 헤더 버튼(목록 복귀 포함)을 덮었다.
+        가사 본문(main)은 이 상자를 꽉 채우므로 상자가 생겨도 가사 영역의 크기·스크롤은 전과 같다
+      */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <main
+          ref={lyricsRef}
+          tabIndex={0}
+          aria-label="가사"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-focus/60"
+        >
+          <div className="lyrics-scroll-end px-5 pt-6">
+            {/* 일반 텍스트로 넣는다(HTML로 해석하지 않음). 줄바꿈·들여쓰기·빈 줄은 .lyrics-text가 그대로 보인다.
+                저장소는 가사가 비어 있는 곡을 손상으로 보고 내보내지 않으므로 가사는 항상 있다 */}
+            <p className="lyrics-text leading-[1.7]" style={{ fontSize: `${fontSize}px` }}>
+              {song.lyrics}
+            </p>
+          </div>
+        </main>
 
-      {failure !== null && (
-        <ViewerActionFailureNotice
-          key={failure.seq}
-          id={noticeId}
-          action={failure.action}
-          error={failure.error}
-          message={failure.message}
-          onDismiss={handleDismissFailure}
-        />
-      )}
+        {failure !== null && (
+          <ViewerActionFailureNotice
+            key={failure.seq}
+            id={noticeId}
+            action={failure.action}
+            error={failure.error}
+            message={failure.message}
+            onDismiss={handleDismissFailure}
+          />
+        )}
+      </div>
 
       {/* 처음 포커스는 '취소'라 Enter를 바로 눌러도 지워지지 않는다. Esc는 취소와 같다(ConfirmDialog) */}
       <ConfirmDialog

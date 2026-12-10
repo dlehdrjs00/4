@@ -4,8 +4,11 @@
  *   App 없이 폼 화면만 마운트하므로 저장에 성공해도 화면이 바뀌지 않는다. 이동은 location·history로 확인하고,
  *   같은 폼에 연달아 제출하는 경우(중복 탭·Enter 연타가 다시 그려지기 전에 들어온 경우)를 그대로 재현할 수 있다.
  * - 라우터는 모듈 상태(확정 항목·차단)를 가지므로 테스트마다 시작 주소를 정한 뒤 모듈을 새로 불러온다(vi.resetModules).
- * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView는 최소 동작으로 채운다. 대화상자의 실제 모달 동작·포커스,
+ * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView·window.scrollBy는 최소 동작으로 채운다. 대화상자의 실제 모달 동작·포커스,
  *   브라우저 뒤로가기 차단, 레이아웃(320px·sticky 헤더)은 실제 Chromium 브라우저 확인으로 넘긴다.
+ * - 제출 때 첫 오류 필드를 보이게 하는 스크롤은 화면 위치(getBoundingClientRect)와 보이는 영역(innerHeight·visualViewport)을
+ *   흉내 내 어느 경우에 얼마나 스크롤하는지(window.scrollBy 호출)만 고정한다. jsdom은 배치를 계산하지 않으므로 실제 위치
+ *   (고정 헤더 아래 레이블·커서 줄·오류 문구, 낮은 화면·가로 화면·글자 200%·확대 200%)는 빌드한 앱을 Chromium에서 열어 확인한다.
  * - 보이지 않는 문자는 소스에 실제 문자 대신 \u{XXXX} 이스케이프로 적는다.
  */
 import { act, createElement } from 'react'
@@ -56,6 +59,7 @@ const originalLocalStorage = Object.getOwnPropertyDescriptor(window, 'localStora
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
 const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close')
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+const originalScrollBy = Object.getOwnPropertyDescriptor(window, 'scrollBy')
 
 beforeAll(() => {
   // jsdom에는 없다. 대화상자가 열리고 닫히는 것(open 속성)만 흉내 낸다
@@ -66,6 +70,8 @@ beforeAll(() => {
     this.removeAttribute('open')
   }
   Element.prototype.scrollIntoView = function scrollIntoView() {}
+  // jsdom은 구현하지 않아 부르면 오류를 출력한다. 오류 필드 스크롤 시험은 spy로 호출만 본다
+  window.scrollBy = function scrollBy() {}
 })
 
 afterAll(() => {
@@ -73,6 +79,7 @@ afterAll(() => {
     [HTMLDialogElement.prototype, 'showModal', originalShowModal],
     [HTMLDialogElement.prototype, 'close', originalClose],
     [Element.prototype, 'scrollIntoView', originalScrollIntoView],
+    [window, 'scrollBy', originalScrollBy],
   ] as const) {
     if (descriptor) Object.defineProperty(target, key, descriptor)
     else delete (target as unknown as Record<string, unknown>)[key]
@@ -271,6 +278,35 @@ function blockLocalStorage(): void {
   })
 }
 
+/** 화면 위치(뷰포트 기준 px): [위끝, 아래끝] */
+type Span = readonly [number, number]
+
+/** 폼 헤더(sticky): 최소 높이 56px(min-h-14) + 아래 테두리 1px, 위쪽 안전 영역 0 */
+const HEADER_SPAN: Span = [0, 57]
+
+/**
+ * 폼 헤더와 오류 필드(레이블·입력·오류 문구)의 화면 위치를 흉내 낸다. 나머지 요소는 jsdom 기본값(모두 0)이다.
+ * 오류 문구는 제출한 뒤에 그려지므로 그때의 aria-describedby로 찾는다
+ */
+function placeInvalidField(control: HTMLElement, spans: { label: Span; control: Span; error: Span }) {
+  return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function getBoundingClientRect(
+    this: Element,
+  ) {
+    const errorId = control.getAttribute('aria-describedby')
+    const span =
+      this.tagName === 'HEADER'
+        ? HEADER_SPAN
+        : this instanceof HTMLLabelElement && this.control === control
+          ? spans.label
+          : this === control
+            ? spans.control
+            : errorId !== null && this.id === errorId
+              ? spans.error
+              : null
+    return span === null ? new DOMRect(0, 0, 0, 0) : new DOMRect(16, span[0], 358, span[1] - span[0])
+  })
+}
+
 // ---------------------------------------------------------------------------
 // 들어올 때
 // ---------------------------------------------------------------------------
@@ -457,27 +493,183 @@ describe('필수값 검사(QA 03)', () => {
     expect(button('저장').disabled).toBe(false)
   })
 
-  // 큰 가사 칸(최소 288px)은 위쪽이 보이면 포커스만으로는 스크롤되지 않아, 칸 아래 오류 문구가 작은 화면에서 화면 밖에
-  // 남았다(320x568 등). 실제 스크롤 결과(문구·칸 위쪽이 화면 안·고정 헤더 아래)는 Chromium에서 확인한다
-  it.each([
-    { name: '가사만 비움(제목만 입력)', title: '제목만 있음', focused: '가사', message: '가사를 입력해 주세요.' },
-    { name: '둘 다 비움', title: '', focused: '곡 제목', message: '곡 제목을 입력해 주세요.' },
-  ])('$name: 첫 오류 필드에 포커스하고 그 필드의 오류 문구가 보이게 문구로 스크롤한다', async (c) => {
-    seed([SONG_B])
-    await openNewDirect()
-    await type('곡 제목', c.title)
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView')
+  // 제출 때 첫 오류 필드를 보이게 하는 스크롤(SongFormPage의 revealInvalidField). 브라우저 기본 포커스 스크롤 다음에
+  // 레이블이 고정 헤더에 가려 있으면 내린다(c). 내리면 커서 줄이 화면 아래로 나가 내릴 수 없으면 레이블 대신 커서 줄 위끝을
+  // 지킬 위끝으로 삼는다(c→d). 칸 아래 오류 문구는 지킬 위끝(레이블 또는 커서 줄)과 한 화면에 들어갈 때만 올린다(d).
+  // 화면 위치는 흉내 낸 값이다(placeInvalidField). 실제 위치는 빌드한 앱을 Chromium에서 열어 확인한다(머리말 참고)
+  describe('제출 때 첫 오류 필드 보이기: 헤더 아래끝 + 8px부터 보이는 영역 아래끝까지를 기준으로 한 번만 바로 스크롤', () => {
+    interface RevealCase {
+      name: string
+      /** 제목 입력값. 비우면 제목이 첫 오류 필드다 */
+      title: string
+      /** 가사 입력값과 커서 위치(가사 칸은 커서 줄을 입력 위치로 본다) */
+      lyrics?: { value: string; caret: number }
+      innerHeight: number
+      /** 있으면 window.visualViewport(화면 키보드·확대로 줄거나 옮겨진 보이는 영역) */
+      viewport?: { offsetTop: number; height: number }
+      label: Span
+      control: Span
+      error: Span
+      /** window.scrollBy의 top(px). null이면 스크롤하지 않는다 */
+      scrollTop: number | null
+    }
 
-    await save()
+    it.each<RevealCase>([
+      {
+        name: 'c) 가사 레이블이 헤더에 가려 있으면 레이블을 헤더 아래 8px로 내린다(위로, 소수점은 바깥쪽으로 반올림)',
+        title: '제목만 있음',
+        innerHeight: 568,
+        label: [30.4, 50.4],
+        control: [58.4, 313.4],
+        error: [321.4, 340.6],
+        scrollTop: -35,
+      },
+      {
+        name: 'c) 둘 다 비움: 제목 레이블이 가려 있으면 제목 레이블을 헤더 아래 8px로 내린다',
+        title: '',
+        innerHeight: 568,
+        label: [-20, 0],
+        control: [8, 56],
+        error: [64, 83.2],
+        scrollTop: -85,
+      },
+      {
+        // 빈 줄 40개 = 41줄(줄 높이 26px). 레이블을 내리면(793px) 커서 줄 아래끝(-700 + 12 + 41×26 = 378)이 378 + 793 > 844로
+        // 화면 밖에 나간다. 오류 문구 아래끝 419.2 ≤ 844로 문구는 이미 보인다
+        name: 'c) 레이블을 내릴 수 없고 오류 문구가 이미 보이면 스크롤하지 않는다(빈 줄 40개 끝에 커서: 레이블을 내리면 커서 줄이 화면 아래로 나간다)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        innerHeight: 844,
+        label: [-728, -708],
+        control: [-700, 392],
+        error: [400, 419.2],
+        scrollTop: null,
+      },
+      {
+        // Chromium 320x568 실측과 같은 배치: 포커스 스크롤이 커서를 화면 아래끝에 맞춰 커서 줄(-507 + 12 + 40×26 = 545 ~ 571)이
+        // 맨 아래에 있고 오류 문구(591~610.3)는 화면 밖이다. 레이블을 내리면(600px) 커서 줄이 화면 밖에 나간다.
+        // 커서 줄 위끝~문구 아래끝 65.3px ≤ 보이는 높이 503px(65~568) → 610.3 - 568 = 42.3 → 43
+        name: 'c→d) 커서 줄~오류 문구가 한 화면에 들어가면 문구 아래끝까지 아래로 스크롤한다(레이블을 내릴 수 없음: 빈 줄 40개 끝에 커서, 소수점은 바깥쪽으로 반올림)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        innerHeight: 568,
+        label: [-535, -515],
+        control: [-507, 583],
+        error: [591, 610.3],
+        scrollTop: 43,
+      },
+      {
+        // 화면 키보드로 보이는 높이가 120px(헤더 아래 55px). 커서 줄(-955 + 12 + 40×26 = 97 ~ 123)부터 문구 아래끝(162.2)까지
+        // 65.2px > 55px라 문구를 보이면 커서 줄이 헤더 밑으로 간다(기준을 커서 줄 아래끝 123으로 잘못 잡으면 39.2px라 스크롤한다)
+        name: 'c→d) 커서 줄~오류 문구가 한 화면에 들어가지 않으면 스크롤하지 않는다(레이블을 내릴 수 없음: 보이는 높이 120px)',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 40 },
+        innerHeight: 568,
+        viewport: { offsetTop: 0, height: 120 },
+        label: [-983, -963],
+        control: [-955, 135],
+        error: [143, 162.2],
+        scrollTop: null,
+      },
+      {
+        name: 'c) 커서가 첫 줄이면(빈 줄 40개 앞에 커서) 레이블을 헤더 아래 8px로 내린다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        innerHeight: 844,
+        label: [-728, -708],
+        control: [-700, 392],
+        error: [400, 419.2],
+        scrollTop: -793,
+      },
+      {
+        // 레이블 위끝~문구 아래끝 333.4px ≤ 보이는 높이 503px(65~568)
+        name: 'd) 레이블과 오류 문구가 한 화면에 들어가면 문구 아래끝이 보이는 영역 아래끝에 닿게 아래로 스크롤한다',
+        title: '제목만 있음',
+        innerHeight: 568,
+        label: [257, 277],
+        control: [285, 563.2],
+        error: [571.2, 590.4],
+        scrollTop: 23,
+      },
+      {
+        // 가로 화면 등: 레이블 위끝~문구 아래끝 343.2px > 보이는 높이 255px(65~320). 문구를 보이면 레이블이 헤더 밑으로 간다
+        name: 'd) 레이블과 오류 문구가 한 화면에 들어가지 않으면 스크롤하지 않는다(레이블·입력 위치를 지킨다)',
+        title: '제목만 있음',
+        innerHeight: 320,
+        label: [70, 90],
+        control: [98, 386],
+        error: [394, 413.2],
+        scrollTop: null,
+      },
+      {
+        name: '이미 보이면(레이블 위끝이 헤더 아래 8px, 문구 아래끝이 보이는 영역 아래끝) 스크롤하지 않는다',
+        title: '제목만 있음',
+        innerHeight: 568,
+        label: [65, 85],
+        control: [93, 540.8],
+        error: [548.8, 568],
+        scrollTop: null,
+      },
+      {
+        // innerHeight(844) 기준이면 문구가 보이는 것으로 잘못 판단한다
+        name: 'd) 보이는 영역은 visualViewport 기준이다(화면 키보드로 높이 400): 문구가 그 아래로 나가면 아래로 스크롤',
+        title: '제목만 있음',
+        innerHeight: 844,
+        viewport: { offsetTop: 0, height: 400 },
+        label: [100, 120],
+        control: [128, 383],
+        error: [391, 410.2],
+        scrollTop: 11,
+      },
+      {
+        // 확대해 아래로 옮겨 본 경우: 고정 헤더(0~57)는 보이는 영역(200~600) 위에 있다
+        name: 'c) visualViewport가 헤더 아래로 옮겨져 있으면 그 위끝 + 8px 아래로 레이블을 내린다',
+        title: '제목만 있음',
+        innerHeight: 844,
+        viewport: { offsetTop: 200, height: 400 },
+        label: [190, 210],
+        control: [218, 473],
+        error: [481, 500.2],
+        scrollTop: -18,
+      },
+    ])('$name', async (c) => {
+      seed([SONG_B])
+      await openNewDirect()
+      await type('곡 제목', c.title)
+      if (c.lyrics) {
+        await type('가사', c.lyrics.value)
+        field('가사').setSelectionRange(c.lyrics.caret, c.lyrics.caret)
+      }
+      // jsdom은 Tailwind CSS를 읽지 않으므로 가사 칸의 위 여백·줄 높이(py-3 12px·leading-relaxed 26px)를 인라인으로 준다.
+      // 테두리는 실제 칸과 같이 0이다(Tailwind preflight가 테두리를 0으로 두고, 경계 ring은 box-shadow라 배치에 들어가지 않는다)
+      Object.assign(field('가사').style, {
+        borderTopWidth: '0px',
+        paddingTop: '12px',
+        lineHeight: '26px',
+      })
+      const focused = c.title === '' ? '곡 제목' : '가사'
+      const control = field(focused)
+      vi.stubGlobal('innerHeight', c.innerHeight)
+      if (c.viewport) vi.stubGlobal('visualViewport', c.viewport)
+      placeInvalidField(control, c)
+      const focusedAtScroll: (Element | null)[] = []
+      const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {
+        focusedAtScroll.push(document.activeElement)
+      })
 
-    const control = field(c.focused)
-    expect(document.activeElement).toBe(control)
-    const message = document.getElementById(control.getAttribute('aria-describedby') ?? '')
-    expect(message?.tagName).toBe('P')
-    expect(message?.textContent).toBe(c.message)
-    expect(scroll).toHaveBeenCalledTimes(1)
-    expect(scroll.mock.contexts[0]).toBe(message)
-    expect(scroll).toHaveBeenCalledWith({ block: 'nearest' })
+      await save()
+
+      expect(document.activeElement).toBe(control)
+      const message = document.getElementById(control.getAttribute('aria-describedby') ?? '')
+      expect(message?.textContent).toBe(focused === '곡 제목' ? '곡 제목을 입력해 주세요.' : '가사를 입력해 주세요.')
+      if (c.scrollTop === null) {
+        expect(scrollBy).not.toHaveBeenCalled()
+      } else {
+        expect(scrollBy.mock.calls).toEqual([[{ top: c.scrollTop, behavior: 'instant' }]])
+        // 포커스를 먼저 옮긴 뒤(브라우저 기본 포커스 스크롤 다음) 맞춘다
+        expect(focusedAtScroll).toEqual([control])
+      }
+    })
   })
 
   it('오류가 난 필드는 값을 채우면 오류가 사라지고, 일본어·이모지 입력은 저장된다', async () => {
@@ -611,8 +803,10 @@ describe('저장', () => {
   })
 
   // 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더 들어와(연타·자동 반복) 제목 입력에서 암묵적 제출이 되는 경우 등.
-  // 쓰면 내용은 같은데 수정 시각만 바뀌어 목록 순서가 달라진다
-  it('수정: 바꾼 것이 없으면(바꿨다가 원래대로 되돌림 포함) 저장해도 쓰지 않고 원래 뷰어로 돌아간다, 다시 제출해도 무시', async () => {
+  // 쓰면 내용은 같은데 수정 시각만 바뀌어 목록 순서가 달라진다.
+  // 같은 제출이 한 번 더 와도 결과가 같은 것은 바꾼 것 없는 분기와 라우터의 history.back 중복 방지 덕이기도 해서, 이 시험만으로는
+  // 그 분기의 savingRef·disarm을 확인하지 못한다. 두 줄은 tests/appIntegration.test.tsx의 '이동 도착 전 값 변경' 시험이 고정한다
+  it('수정: 바꾼 것이 없으면(바꿨다가 원래대로 되돌림 포함) 저장해도 쓰지 않고 원래 뷰어로 돌아간다. 이동 도착 전 같은 제출이 한 번 더 와도 쓰기 0회·이동 요청 1회', async () => {
     const before = seed([SONG_A, SONG_B])
     await openEditFromViewer('song-a')
     await type('곡 제목', '잠깐 바꿈')
@@ -620,6 +814,7 @@ describe('저장', () => {
     // CRLF 원문 가사를 화면에 보이는 그대로(LF) 다시 입력: 화면상 같으므로 바뀐 것이 아니다
     await type('가사', 'ガラスの星\n가라스노 호시\n\n  들여쓴 줄  ')
     const write = setItemSpy()
+    const back = vi.spyOn(window.history, 'back')
 
     await save()
     // 이동(history.back())이 도착하기 전에 다시 들어온 제출
@@ -631,12 +826,26 @@ describe('저장', () => {
     expect(rawSongs()).toBe(before)
     expect(alerts()).toHaveLength(0)
     expect(openDialog()).toBeNull()
-    const unload = new Event('beforeunload', { cancelable: true })
-    window.dispatchEvent(unload)
-    expect(unload.defaultPrevented).toBe(false)
+    expect(back).toHaveBeenCalledTimes(1)
     await settle()
     expect(window.location.hash).toBe('#/song/song-a')
     expect(window.history.state).toEqual({ idx: 0, fromList: true })
+  })
+
+  it('수정: 폼을 연 뒤 다른 곳(다른 탭)에서 제목이 바뀌었어도 곡이 있으면 바꾼 것 없는 저장은 쓰지 않고 원래 뷰어로 간다(다른 곳의 변경을 덮지 않는다)', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    const otherTab = seed([{ ...SONG_A, title: '다른 탭에서 바꾼 제목', updatedAt: 3000 }, SONG_B])
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).not.toHaveBeenCalled()
+    expect(alerts()).toHaveLength(0)
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(rawSongs()).toBe(otherTab)
+    expect(storedSongs()[0].title).toBe('다른 탭에서 바꾼 제목')
   })
 
   it('주소로 바로 연 수정 폼도 바꾼 것 없이 저장하면 쓰지 않고 현재 항목을 그 곡의 뷰어로 바꾼다', async () => {
@@ -844,6 +1053,59 @@ describe('저장 실패(QA 06·07)', () => {
     expect(rawSongs()).toBe(raw)
     expect(field('곡 제목').value).toBe('손상 뒤 수정')
     expect(window.location.hash).toBe('#/edit/song-a')
+  })
+
+  // 바꾼 것 없는 수정 저장은 곡이 저장소에 그대로 있을 때만 쓰지 않고 뷰어로 간다. 폼을 연 뒤 다른 곳에서 곡이 지워졌거나
+  // 저장값이 손상·접근 불가가 됐으면 저장 경로로 보내 안내한다. 그냥 뷰어로 가면 폼에 남은 그 곡의 마지막 사본이 안내 없이 닫힌다
+  it.each([
+    {
+      name: '(a) 저장값에서 그 곡이 삭제됨',
+      change: () => seed([SONG_B]),
+      blockRead: false,
+      message: '곡을 찾을 수 없어요.',
+      nextStep: '수정하던 곡이 다른 곳에서 삭제됐을 수 있어요. 새 곡으로 저장하지 않았고',
+    },
+    {
+      name: '(b) 곡 키가 깨진 JSON',
+      change: () => localStorage.setItem(SONGS_KEY, '{"initialized":tr'),
+      blockRead: false,
+      message: '저장된 곡 데이터가 손상돼 변경 내용을 저장하지 않았어요.',
+      nextStep: '원본 데이터는 지우지 않고 그대로 보존하고 있어요.',
+    },
+    {
+      name: '(c) 곡 키 읽기(getItem)가 예외',
+      change: () => undefined,
+      blockRead: true,
+      message: '이 브라우저에서는 저장소를 사용할 수 없어요.',
+      nextStep: '사생활 보호 모드이거나 사이트 데이터 저장이 차단돼 있는지 확인한 뒤 다시 저장해 주세요.',
+    },
+  ])('바꾼 것 없이 저장, 폼을 연 뒤 $name: 뷰어로 가지 않고 안내한다(주소·입력 그대로, 곡 키 쓰기 0회, 원문 그대로)', async (c) => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    const shownBefore = screenValues()
+    c.change()
+    const raw = rawSongs()
+    const write = setItemSpy()
+    const getItem = c.blockRead
+      ? vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+          throw new DOMException('denied', 'SecurityError')
+        })
+      : null
+
+    await save()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('저장하지 못했어요')
+    expect(shown[0].textContent).toContain(c.message)
+    expect(shown[0].textContent).toContain(c.nextStep)
+    expect(screenValues()).toEqual(shownBefore)
+    expect(write.mock.calls.filter(([key]) => key === SONGS_KEY)).toHaveLength(0)
+    expect(openDialog()).toBeNull()
+    await settle()
+    expect(window.location.hash).toBe('#/edit/song-a')
+    getItem?.mockRestore()
+    expect(rawSongs()).toBe(raw)
   })
 
   it('unavailable: 폼을 연 뒤 저장소 접근이 막히면 안내하고 입력은 그대로', async () => {

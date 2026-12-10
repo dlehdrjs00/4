@@ -2,15 +2,17 @@
  * 곡 목록 화면(SongListPage) 테스트 (vitest + jsdom). App 전체를 렌더해 실제 저장소(localStorage)·라우터와 함께
  * 실제 조작(검색창 입력·검색어 지우기·즐겨찾기만 보기·필터 초기화·별·카드)으로 확인한다.
  *
- * 1) 검색·필터 조작: X(검색어 지우기)는 검색어만, 필터 초기화는 검색어와 즐겨찾기만 보기를 함께 해제한다
+ * 1) 검색·필터 조작: X(검색어 지우기)는 검색어만, 필터 초기화는 검색어와 즐겨찾기만 보기를 함께 해제한다.
+ *    공백뿐인 검색어로 바꾸면 전체에 일치한다(직전 결과를 남기지 않는다)
  * 2) 불러오기 문제(손상·접근 불가): 그 안내만 보이고 빈 목록 안내·첫 곡 등록·검색창·곡 추가는 없다
  * 3) 별: 저장소가 돌려준 곡으로 정렬한다. 저장하지 못하면 별·순서·저장값을 그대로 두고 그 카드 아래에 이유를 알린다
  *    (문구는 뷰어 즐겨찾기 실패와 같은 원천에서 온다)
  * 4) 곡이 0개가 되면 남아 있던 검색어·즐겨찾기만 보기를 비운다. 곡이 남아 있으면(결과 0건 포함) 그대로 둔다
  * 5) 스크롤: 검색어·즐겨찾기만 보기를 바꿀 때 목록 머리(결과 수)가 고정 검색창 밑에 숨어 있으면 올린다.
- *    별 실패 안내가 오른쪽 아래 '곡 추가' 버튼에 가리면 터치·마우스로 눌렀어도 안내를 올린다.
- *    jsdom은 화면 배치를 계산하지 않으므로(모든 사각형이 0) 요소의 화면 위치를 테스트가 정하고 스크롤 여부만 본다.
- *    실제 스크롤 결과(멈춘 위치·가림)는 Chromium 확인으로 넘긴다.
+ *    별 실패 안내: 터치·마우스로 눌렀으면 스크롤하지 않고(누른 별이 제자리), 안내가 오른쪽 아래 '곡 추가' 버튼과 겹치는
+ *    동안 그 버튼을 숨긴다. 키보드로 눌렀으면 안내가 보이게 스크롤한다.
+ *    jsdom은 화면 배치를 계산하지 않으므로(모든 사각형이 0) 요소의 화면 위치를 테스트가 정하고 스크롤 여부·숨김만 본다.
+ *    실제 스크롤 결과(멈춘 위치·가림)와 계산된 visibility는 Chromium 확인으로 넘긴다.
  *
  * 고정 데이터는 QA 판정표 2절의 표 값이다(저장 순서 A, B, C, D → 표시 순서 C, A, B, D, 모든 곡의 가사에 '반딧불').
  * 라우터 모듈 상태를 테스트마다 새로 시작하려고 App 모듈을 다시 불러온다(tests/appIntegration.test.tsx와 같은 방식).
@@ -387,6 +389,22 @@ describe("검색·필터 조작(QA 판정표 2절 'moon' + 즐겨찾기만 보�
     expect(statusText()).toBe('전체 4곡')
     expect(document.activeElement).toBe(card('C'))
   })
+
+  it("'moon'을 공백뿐인 검색어('   ')로 바꾸면 전체에 일치해 C, A, B, D와 '전체 4곡'을 보인다(직전 결과를 남기지 않는다)", async () => {
+    await mountApp(QA_SONGS)
+    await typeSearch('moon')
+    expect(cardIds()).toEqual(['B'])
+    expect(statusText()).toBe('4곡 중 1곡')
+
+    await typeSearch('   ')
+
+    expect(cardIds()).toEqual(['C', 'A', 'B', 'D'])
+    expect(statusText()).toBe('전체 4곡')
+    expect(scope().textContent).not.toContain(NO_MATCH)
+    // 입력창 값은 트림하지 않고 그대로 둔다(비교할 때만 양끝 공백을 지운다). 글자가 있으므로 지우기 버튼도 보인다
+    expect(searchInput().value).toBe('   ')
+    expect(buttons('검색어 지우기')).toHaveLength(1)
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -739,55 +757,219 @@ describe('스크롤: 검색어·즐겨찾기만 보기를 바꿀 때 목록 머�
   })
 })
 
-describe("스크롤: 별 실패 안내가 오른쪽 아래 '곡 추가' 버튼에 가리면 안내를 올린다", () => {
+describe("별 실패 안내와 오른쪽 아래 '곡 추가' 버튼: 터치·마우스는 스크롤하지 않고, 겹치는 동안 버튼을 숨긴다", () => {
   /** 390×844 화면에서 '곡 추가' 버튼 자리(아래·오른쪽 1rem 띄움, 높이 3.5rem) */
   const ADD_SONG_RECT: Rect = { top: 772, bottom: 828, left: 238, right: 374 }
+  /** 끝까지 내린 목록의 마지막 카드 아래에 생긴 안내: 아래쪽(본문 끝·닫기 줄)이 버튼과 겹치고 화면 아래로 30px 나간다 */
+  const OVERLAPPING: Rect = { top: 748, bottom: 874, left: 16, right: 374 }
+  /** 화면 가운데의 안내(버튼과 떨어져 있다) */
+  const CLEAR: Rect = { top: 300, bottom: 426, left: 16, right: 374 }
 
-  /** '곡 추가' 버튼은 ADD_SONG_RECT에, 별 실패 안내 상자는 box()가 돌려준 자리에 둔다 */
-  function placeFailureBox(box: () => Rect) {
+  /**
+   * '곡 추가' 버튼은 ADD_SONG_RECT에, 별 실패 안내 상자는 box()가 돌려준 자리에 둔다. 안내 상자에 scrollIntoView를 부르면
+   * onScrollIntoView로 브라우저의 스크롤 결과(새 자리)를 흉내 낼 수 있다. 돌려주는 spy로 scrollIntoView 호출을 본다
+   */
+  function placeFailureBox(box: () => Rect, onScrollIntoView?: () => void) {
     placeElements((el) => (isAddSongButton(el) ? ADD_SONG_RECT : isFailureBox(el) ? box() : null))
-    return vi.spyOn(Element.prototype, 'scrollIntoView')
+    return vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scrollIntoView(this: Element) {
+      if (isFailureBox(this)) onScrollIntoView?.()
+    })
   }
 
-  it('끝까지 내린 목록의 마지막 카드에서 터치·마우스로 실패해 안내가 버튼과 겹치면 안내를 가장 가까운 쪽으로 한 번 스크롤한다', async () => {
+  function addSongButton(): HTMLButtonElement {
+    return button('곡 추가')
+  }
+
+  /**
+   * '곡 추가' 버튼이 숨었는지. jsdom은 Tailwind CSS를 읽지 않으므로 visibility: hidden을 주는 클래스(invisible)로 본다.
+   * 버튼은 문서에서 빠지지 않는다(자리를 그대로 두어야 겹침을 잴 수 있다). 계산된 visibility는 Chromium 확인으로 넘긴다
+   */
+  function isAddSongHidden(): boolean {
+    return addSongButton().classList.contains('invisible')
+  }
+
+  /** 창에 스크롤·크기 변경 이벤트를 보낸다(브라우저가 스크롤·회전 뒤 보내는 것과 같다) */
+  async function fire(type: 'scroll' | 'resize'): Promise<void> {
+    await act(async () => {
+      window.dispatchEvent(new Event(type))
+    })
+  }
+
+  it('겹치면(끝까지 내린 목록의 마지막 카드) 스크롤하지 않고 버튼을 숨긴다. 같은 별을 다시 눌러 재시도가 성공하면 버튼이 다시 보인다', async () => {
     await mountApp(QA_SONGS)
-    failSongWrites()
-    // 안내 아래쪽(본문 끝·닫기 버튼 줄)이 버튼 밑에 있다
-    const scroll = placeFailureBox(() => ({ top: 748, bottom: 874, left: 16, right: 374 }))
+    const failing = failSongWrites()
+    const scroll = placeFailureBox(() => OVERLAPPING)
 
     await press(star(SONG_D), 1)
 
     expect(alerts()).toHaveLength(1)
-    expect(scrollCallsOn(scroll, isFailureBox)).toEqual([[{ block: 'nearest' }]])
-    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(isAddSongHidden()).toBe(true)
+    // 누른 별이 제자리에 있어야 같은 자리를 다시 눌러 재시도할 수 있다
+    expect(scroll).not.toHaveBeenCalled()
+
+    failing.mockRestore()
+    await press(star(SONG_D), 1)
+
+    expect(star(SONG_D).getAttribute('aria-pressed')).toBe('true')
+    expect(stored('D')?.isFavorite).toBe(true)
+    expect(alerts()).toHaveLength(0)
+    expect(isAddSongHidden()).toBe(false)
+    expect(scroll).not.toHaveBeenCalled()
   })
 
-  it('겹치지 않으면(변만 맞닿는 경우 포함) 터치·마우스로 실패해도 스크롤하지 않는다(누른 별이 제자리에 남는다)', async () => {
+  it('겹치지 않으면(변만 맞닿는 경우 포함) 버튼을 그대로 보이고 스크롤하지 않는다', async () => {
     await mountApp(QA_SONGS)
     failSongWrites()
-    let box: Rect = { top: 300, bottom: 426, left: 16, right: 374 }
+    let box = CLEAR
     const scroll = placeFailureBox(() => box)
 
     await press(star(SONG_D), 1)
     expect(alerts()).toHaveLength(1)
+    expect(isAddSongHidden()).toBe(false)
 
     // 다시 실패하면 안내를 새로 그린다. 이번에는 안내 아래 변이 버튼 위 변에 맞닿는다
     box = { top: ADD_SONG_RECT.top - 126, bottom: ADD_SONG_RECT.top, left: 16, right: 374 }
     await press(star(SONG_D), 1)
     expect(alerts()).toHaveLength(1)
+    expect(isAddSongHidden()).toBe(false)
 
     expect(scroll).not.toHaveBeenCalled()
   })
 
-  it('키보드로 누른 별이 실패하면 겹치지 않아도 안내를 가장 가까운 쪽으로 스크롤한다(기존 동작)', async () => {
+  it('키보드로 누른 별이 실패하면 안내를 가장 가까운 쪽으로 한 번 스크롤하고, 스크롤한 뒤 겹치지 않으면 버튼을 그대로 보인다', async () => {
     await mountApp(QA_SONGS)
     failSongWrites()
-    const scroll = placeFailureBox(() => ({ top: 300, bottom: 426, left: 16, right: 374 }))
+    // 스크롤 전에는 겹친다. 브라우저는 안내 아래에 scroll-margin-bottom(5.5rem)을 남기고 멈춘다: 아래 변 844 − 88 = 756
+    let box = OVERLAPPING
+    const scroll = placeFailureBox(
+      () => box,
+      () => {
+        box = { top: 630, bottom: 756, left: 16, right: 374 }
+      },
+    )
 
     await press(star(SONG_D), 0)
 
     expect(alerts()).toHaveLength(1)
     expect(scrollCallsOn(scroll, isFailureBox)).toEqual([[{ block: 'nearest' }]])
     expect(scroll).toHaveBeenCalledTimes(1)
+    expect(isAddSongHidden()).toBe(false)
+    // 포커스는 누른 별에 그대로 있다
+    expect(document.activeElement).toBe(star(SONG_D))
+  })
+
+  it('키보드로 눌러 스크롤했는데도 겹치면(안내가 남은 화면보다 큼) 터치·마우스 때처럼 버튼을 숨긴다', async () => {
+    await mountApp(QA_SONGS)
+    failSongWrites()
+    // 스크롤해도 안내가 화면을 거의 다 채워 버튼과 겹친다
+    const scroll = placeFailureBox(() => ({ top: 70, bottom: 900, left: 16, right: 374 }))
+
+    await press(star(SONG_D), 0)
+
+    expect(scrollCallsOn(scroll, isFailureBox)).toEqual([[{ block: 'nearest' }]])
+    expect(isAddSongHidden()).toBe(true)
+  })
+
+  it("'안내 닫기'로 닫으면 버튼이 다시 보인다(포커스는 그 카드의 별)", async () => {
+    await mountApp(QA_SONGS)
+    failSongWrites()
+    placeFailureBox(() => OVERLAPPING)
+    await press(star(SONG_D), 1)
+    expect(isAddSongHidden()).toBe(true)
+
+    await press(button('안내 닫기'), 1)
+
+    expect(alerts()).toHaveLength(0)
+    expect(isAddSongHidden()).toBe(false)
+    expect(document.activeElement).toBe(star(SONG_D))
+  })
+
+  it('다른 카드의 별이 성공해 안내가 사라지면 버튼이 다시 보인다', async () => {
+    await mountApp(QA_SONGS)
+    const failing = failSongWrites()
+    placeFailureBox(() => OVERLAPPING)
+    await press(star(SONG_D), 1)
+    expect(isAddSongHidden()).toBe(true)
+    failing.mockRestore()
+
+    await press(star(SONG_B), 1)
+
+    expect(stored('B')?.isFavorite).toBe(true)
+    expect(alerts()).toHaveLength(0)
+    expect(isAddSongHidden()).toBe(false)
+  })
+
+  it('안내가 있는 동안 스크롤·창 크기 변경으로 겹침이 바뀌면 따라간다(passive 리스너). 안내가 없으면 리스너를 떼어 둔다', async () => {
+    await mountApp(QA_SONGS)
+    failSongWrites()
+    const listen = vi.spyOn(window, 'addEventListener')
+    const unlisten = vi.spyOn(window, 'removeEventListener')
+    let box = OVERLAPPING
+    const scroll = placeFailureBox(() => box)
+    await press(star(SONG_D), 1)
+    expect(isAddSongHidden()).toBe(true)
+
+    // 스크롤해 안내가 버튼 위로 올라가면 다시 보인다
+    box = { top: 600, bottom: 726, left: 16, right: 374 }
+    await fire('scroll')
+    expect(isAddSongHidden()).toBe(false)
+
+    // 다시 겹치면(화면 회전 등 창 크기 변경) 숨는다
+    box = OVERLAPPING
+    await fire('resize')
+    expect(isAddSongHidden()).toBe(true)
+
+    // 앱 자신은 스크롤하지 않는다
+    expect(scroll).not.toHaveBeenCalled()
+    for (const type of ['scroll', 'resize']) {
+      expect(listen.mock.calls.filter(([name]) => name === type).map(([, , options]) => options)).toEqual([{ passive: true }])
+    }
+
+    await press(button('안내 닫기'), 1)
+    for (const type of ['scroll', 'resize']) {
+      expect(unlisten.mock.calls.filter(([name]) => name === type)).toHaveLength(1)
+    }
+    expect(isAddSongHidden()).toBe(false)
+  })
+
+  it('검색으로 안내가 붙은 카드가 빠지면 버튼이 다시 보이고, 검색어를 지워 안내가 다시 나타나 겹치면 다시 숨는다', async () => {
+    await mountApp(QA_SONGS)
+    failSongWrites()
+    placeFailureBox(() => OVERLAPPING)
+    await press(star(SONG_D), 1)
+    expect(isAddSongHidden()).toBe(true)
+
+    await typeSearch('별')
+    expect(cardIds()).toEqual(['C', 'A'])
+    expect(alerts()).toHaveLength(0)
+    expect(isAddSongHidden()).toBe(false)
+
+    await press(button('검색어 지우기'), 1)
+    expect(alerts()).toHaveLength(1)
+    expect(isAddSongHidden()).toBe(true)
+  })
+
+  it('버튼에 포커스가 있으면 겹쳐도 숨기지 않고(숨기면 포커스를 잃는다), 포커스가 떠나면 숨긴다', async () => {
+    await mountApp(QA_SONGS)
+    failSongWrites()
+    let box = CLEAR
+    placeFailureBox(() => box)
+    await press(star(SONG_D), 1)
+    expect(isAddSongHidden()).toBe(false)
+
+    // 키보드로 버튼에 온 뒤 스크롤해 안내가 버튼 자리로 내려온다
+    await act(async () => {
+      addSongButton().focus()
+    })
+    box = OVERLAPPING
+    await fire('scroll')
+    expect(document.activeElement).toBe(addSongButton())
+    expect(isAddSongHidden()).toBe(false)
+
+    // 포커스가 다른 곳으로 가면(Shift+Tab 등) 그때 숨긴다
+    await act(async () => {
+      star(SONG_D).focus()
+    })
+    expect(isAddSongHidden()).toBe(true)
   })
 })

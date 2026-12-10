@@ -34,6 +34,12 @@
  *   프로세스 그룹째 종료하고 포트가 닫혔는지 확인한다.
  * - 브라우저 확인에는 외부 네트워크가 필요 없다(npm install은 레지스트리에 접속할 수 있다).
  * - 실행 중 dist/를 다시 만든다(npm run build). 같은 저장소에서 다른 빌드를 동시에 돌리지 않는다.
+ * - npm run build 동안에는 TMPDIR·TMP·TEMP를 OS 임시 디렉터리 아래에 새로 만든 빈 디렉터리(karaoke-e2e-build-*)로 돌리고,
+ *   빌드가 끝나면(실패·중단 포함) 지운다. workbox-build가 서비스 워커를 묶을 때 임시 폴더를 만들고 지우지 않아, 그대로 두면
+ *   실행할 때마다 OS 임시 디렉터리에 폴더가 쌓인다. 다른 자식 명령(npm install·개발 서버·vitest·미리보기 서버)의 TMPDIR도
+ *   실행 전체용 임시 디렉터리(karaoke-e2e-run-*)로 돌려 끝나면 지운다(vite CLI가 남기는 node-compile-cache). E7(앱 재실행)의
+ *   브라우저 프로필 디렉터리도 같은 방식으로 지운다. 그래서 실행 뒤 OS 임시 디렉터리에는 이 스크립트가 만든 것이 남지 않는다
+ *   (스크린샷 기본 디렉터리 karaoke-e2e-shots는 결과물이라 남긴다).
  *
  * 옵션
  *   --skip-install  npm install 단계를 건너뛴다(해당 항목은 미검증)
@@ -323,7 +329,32 @@ function killAllSync() {
   }
   liveGroups.clear()
 }
-process.on('exit', killAllSync)
+/**
+ * 이 스크립트가 OS 임시 디렉터리에 만든 디렉터리(자식 명령용 TMPDIR, 빌드용 TMPDIR, E7 브라우저 프로필). 쓴 곳의 finally가
+ * 지우지만, 중단 신호로 process.exit하면 finally가 돌지 않으므로 exit 처리기에서도 지운다
+ */
+const tempDirs = new Set()
+function makeTempDir(prefix) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), prefix))
+  tempDirs.add(dir)
+  return dir
+}
+function removeTempDir(dir) {
+  tempDirs.delete(dir)
+  // 방금 SIGKILL한 빌드 프로세스가 아직 파일을 닫는 중이면 ENOTEMPTY 등이 날 수 있어 몇 번 다시 시도한다
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+}
+process.on('exit', () => {
+  killAllSync()
+  // exit 처리기가 예외를 던지면 그 뒤에 등록된 처리기(Playwright의 브라우저 정리)가 건너뛰어지므로 여기서 삼키고 알리기만 한다
+  for (const dir of [...tempDirs]) {
+    try {
+      removeTempDir(dir)
+    } catch (err) {
+      console.error(`임시 디렉터리를 지우지 못함(${dir}): ${err?.message ?? err}`)
+    }
+  }
+})
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.once(signal, () => {
     console.error(`\n${signal} 수신: 실행 중인 서버를 종료합니다`)
@@ -332,13 +363,18 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   })
 }
 
-const CHILD_ENV = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none' }
+/**
+ * 자식 명령(npm·vite·vitest)의 TMPDIR·TMP·TEMP. vite CLI는 Node 컴파일 캐시(node-compile-cache)를 OS 임시 디렉터리에 만들고
+ * 지우지 않으므로, 이 스크립트가 만든 디렉터리로 돌리고 실행이 끝나면(실패·중단 포함) 지운다. 빌드는 아래 checkBuild가 따로 돌린다
+ */
+const CHILD_TMP = makeTempDir('karaoke-e2e-run-')
+const CHILD_ENV = { ...process.env, FORCE_COLOR: '0', NO_COLOR: '1', BROWSER: 'none', TMPDIR: CHILD_TMP, TMP: CHILD_TMP, TEMP: CHILD_TMP }
 
-/** 명령을 실행하고 끝날 때까지 기다린다(출력은 모아서 돌려준다) */
-function runCommand(cmd, args, { timeoutMs = 600_000 } = {}) {
+/** 명령을 실행하고 끝날 때까지 기다린다(출력은 모아서 돌려준다). env를 주면 자식 환경을 그것으로 바꾼다 */
+function runCommand(cmd, args, { timeoutMs = 600_000, env = CHILD_ENV } = {}) {
   return new Promise((resolve) => {
     const started = Date.now()
-    const child = spawn(cmd, args, { cwd: ROOT, env: CHILD_ENV, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(cmd, args, { cwd: ROOT, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
     liveGroups.set(child.pid, `${cmd} ${args.join(' ')}`)
     let output = ''
     child.stdout.on('data', (chunk) => (output += chunk))
@@ -925,7 +961,15 @@ async function checkBuild() {
     blocked('4', '--skip-build 옵션으로 빌드를 건너뛰고 기존 dist/ 사용(빌드 자체는 미검증)')
     return existsSync(path.join(DIST, 'index.html'))
   }
-  const r = await runCommand('npm', ['run', 'build'])
+  // workbox-build(vite-plugin-pwa)는 서비스 워커를 묶을 때 OS 임시 디렉터리에 폴더를 만들고 지우지 않는다. 빌드하는 동안만
+  // TMPDIR·TMP·TEMP를 이 스크립트가 만든 빈 디렉터리로 돌리고, 빌드가 끝나면(실패 포함, 중단은 exit 처리기에서) 통째로 지운다
+  const buildTmp = makeTempDir('karaoke-e2e-build-')
+  let r
+  try {
+    r = await runCommand('npm', ['run', 'build'], { env: { ...CHILD_ENV, TMPDIR: buildTmp, TMP: buildTmp, TEMP: buildTmp } })
+  } finally {
+    removeTempDir(buildTmp)
+  }
   const tsErrors = (r.output.match(/error TS\d+/g) ?? []).length
   const built = r.output.match(/built in ([\d.]+\s*m?s)/)?.[1]
   const modules = r.output.match(/(\d+) modules transformed/)?.[1]
@@ -1296,7 +1340,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
     }
     return
   }
-  const profileDir = mkdtempSync(path.join(os.tmpdir(), 'karaoke-e2e-profile-'))
+  const profileDir = makeTempDir('karaoke-e2e-profile-')
   try {
     const body = server.firstResponse.body
     expectThat(
@@ -1780,7 +1824,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
   } finally {
     const stopped = await stopServer(server)
     expectThat('E8', !stopped.portOpen && stopped.remaining.length === 0, `preview 서버 종료: 포트 ${server.port} 열림=${stopped.portOpen}, 남은 프로세스 ${fmt(stopped.remaining)}`)
-    rmSync(profileDir, { recursive: true, force: true })
+    removeTempDir(profileDir)
   }
 }
 
@@ -1992,6 +2036,11 @@ async function main() {
     if (browser) await browser.close().catch(() => {})
     for (const server of startedServers) await stopServer(server)
     killAllSync()
+    try {
+      removeTempDir(CHILD_TMP)
+    } catch (err) {
+      console.error(`임시 디렉터리를 지우지 못함(${CHILD_TMP}): ${errMsg(err)}`)
+    }
   }
 
   printSummary()

@@ -126,7 +126,8 @@ interface SaveFailure {
 
 // Tailwind가 소스에서 클래스 이름을 찾을 수 있게 클래스는 문자열로 온전히 적는다.
 // - 글자 크기 16px(text-base): iOS Safari는 16px보다 작은 입력 요소에 포커스하면 화면을 확대한다.
-// - scroll-mt: 오류 필드로 포커스를 옮길 때 고정(sticky) 헤더 아래로 숨지 않게, 레이블까지 보이도록 여유를 둔다.
+// - scroll-mt: 키보드(Tab)로 칸을 옮길 때 브라우저가 칸을 보이게 스크롤해도 고정(sticky) 헤더 아래로 숨지 않게,
+//   레이블까지 보이도록 여유를 둔다(제출 때 첫 오류 필드의 위치는 revealInvalidField가 따로 맞춘다).
 // - 포커스 링 색(outline-app-focus)은 평소에도 지정한다(이유는 SongCard 주석 참고).
 // - 경계 ring-white/40: 페이지 배경(#0F0F12) 대비 약 3.8:1, 입력칸 바탕(#1A1A21) 대비 약 3.4:1로 컨트롤 경계 기준 3:1을 넘긴다
 //   (검색창·'즐겨찾기만 보기'와 같은 값). 오류 링(aria-invalid:ring-red-400)은 평소·마우스를 올렸을 때의 링보다 우선한다.
@@ -134,9 +135,87 @@ const INPUT_CLASS =
   'block min-h-12 w-full min-w-0 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 text-base text-app-fg ring-1 ring-white/40 transition-colors hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
 
 // 가사: 뷰어와 같은 줄바꿈 규칙(lyrics-text)으로 보여 준다. 내용에 맞춰 높이가 늘어나(field-sizing: content,
-// 지원하지 않는 브라우저는 고정 높이 + 안쪽 스크롤) 긴 가사도 페이지 스크롤 하나로 훑어볼 수 있다
+// 지원하지 않는 브라우저는 rows 높이 + 안쪽 스크롤) 긴 가사도 페이지 스크롤 하나로 훑어볼 수 있다.
+// 최소 높이는 18rem(288px)과 작은 뷰포트 높이의 45%(45svh) 중 작은 값이다. 390x844·360x640은 288px 그대로이고,
+// 낮은 화면(320x568 약 255px, 가로 568x320 약 144px, 글자 2배·확대 200%)에서는 줄어들어 레이블·빈 칸·칸 아래 오류 문구가
+// 헤더 아래 한 화면에 함께 들어간다. 288px로 고정하면 낮은 화면에서 셋이 한 화면에 들어가지 않아, 제출 때 오류 문구를
+// 보일 수 없거나(revealInvalidField 참고) 문구를 보이려면 레이블과 커서 줄이 헤더 밑으로 들어간다
 const TEXTAREA_CLASS =
-  'lyrics-text block min-h-72 w-full min-w-0 resize-y scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 py-3 text-base leading-relaxed text-app-fg ring-1 ring-white/40 transition-colors field-sizing-content hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
+  'lyrics-text block min-h-[min(18rem,45svh)] w-full min-w-0 resize-y scroll-mt-[calc(env(safe-area-inset-top,0px)_+_6.5rem)] rounded-xl bg-app-surface px-4 py-3 text-base leading-relaxed text-app-fg ring-1 ring-white/40 transition-colors field-sizing-content hover:ring-white/50 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus aria-invalid:ring-2 aria-invalid:ring-red-400'
+
+/** 고정 헤더 아래끝과 오류 필드 레이블 사이에 두는 여백(px) */
+const REVEAL_GAP_PX = 8
+
+/**
+ * 제출 때 첫 오류 필드로 포커스를 옮긴 직후(브라우저 기본 포커스 스크롤 다음) 화면 위치를 한 번 더 맞춘다.
+ * 입력 위치(한 줄 입력은 칸, 가사 칸은 커서 줄)는 화면 밖으로 내보내지 않고, 그 위의 레이블을 먼저 보인다.
+ * 칸 아래 오류 문구는 지킬 위끝(레이블, 레이블을 내릴 수 없으면 입력 위치)과 한 화면에 들어갈 때만 보인다.
+ *
+ * 1. 레이블: 브라우저의 포커스 스크롤은 입력 위치만 화면 안으로 가져오고 위쪽 고정 헤더를 모른다. 그래서 레이블(어느 칸인지)이
+ *    헤더 밑에 남을 수 있다. 레이블이 가려져 있으면 헤더 바로 아래(여백 8px)로 내리고 끝낸다.
+ * 2. 레이블을 내릴 수 없을 때: 그만큼 내리면 입력 위치가 화면 아래로 나가는 경우(빈 줄이 많은 가사의 끝에 커서가 있을 때)는
+ *    레이블은 가려진 채 두고, 입력 위치의 위끝(가사 칸은 커서 줄 위끝)을 지킬 위끝으로 삼아 3을 적용한다. 포커스 스크롤이
+ *    커서 줄을 화면 아래끝에 맞춰 보여 주면(Chromium 실측: 빈 줄 40개 끝에 커서) 바로 아래 오류 문구가 화면 밖에 남는다.
+ *    예전 구현(문구로 scrollIntoView)에서도 이 경우는 커서 줄과 문구가 함께 보였으므로 계속 보이게 한다.
+ *    입력 위치의 위끝이 이미 헤더 아래끝 + 여백보다 위면 3의 두 조건(문구가 아래로 나가 있음, 위끝~문구가 한 화면에
+ *    들어감)이 함께 참일 수 없어 움직이지 않는다.
+ * 3. 오류 문구: 문구는 필드 아래에 있다(지시서 3절). 가사 칸은 커서가 맨 위여도 문구가 칸 높이만큼 아래라 낮은 화면에서는
+ *    화면 밖에 남는다. 문구 아래끝이 보이는 영역 아래로 나가 있고, 지킬 위끝부터 문구 아래끝까지가 보이는 영역(헤더 아래끝 +
+ *    여백 ~ 보이는 영역 아래끝)에 들어갈 때만 문구 아래끝이 보이는 영역 아래끝에 닿게 올린다. 들어가지 않으면 그대로 둔다.
+ *    예전처럼 문구로 무조건 scrollIntoView하면 낮은 화면·큰 글자·확대에서 레이블과 커서 줄이 헤더 밑으로 들어가 입력한
+ *    글자가 보이지 않았다. 문구는 aria-describedby로 입력과 이어져 있어 화면 읽기 프로그램은 포커스와 함께 읽는다.
+ * - 보이는 영역은 visualViewport 기준이다(화면 키보드·확대로 줄어든 영역). 없으면 innerHeight를 쓴다.
+ *   헤더가 보이는 영역 위로 벗어나 있으면(확대해 아래로 옮겨 본 경우 등) 보이는 영역 위끝이 기준이다.
+ * - 제출 처리기 안에서 그리기 전에 한 번에 옮긴다. 페이지에 scroll-behavior를 지정하지 않았고 instant로 부른다.
+ */
+function revealInvalidField(
+  control: HTMLInputElement | HTMLTextAreaElement,
+  error: HTMLElement | null,
+  header: HTMLElement | null,
+): void {
+  const viewport = window.visualViewport
+  const viewTop = viewport?.offsetTop ?? 0
+  const viewBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
+  const top = Math.max(header?.getBoundingClientRect().bottom ?? 0, viewTop) + REVEAL_GAP_PX
+  // 오류 문구를 보일 때 함께 화면에 남길 위끝(1·2 참고)
+  let keepTop = (control.labels?.[0] ?? control).getBoundingClientRect().top
+
+  if (keepTop < top) {
+    const shift = top - keepTop
+    const input = inputPosition(control)
+    if (input.bottom + shift <= viewBottom) {
+      scrollPageBy(-shift)
+      return
+    }
+    keepTop = input.top
+  }
+  const errorBottom = error?.getBoundingClientRect().bottom
+  if (errorBottom !== undefined && errorBottom > viewBottom && errorBottom - keepTop <= viewBottom - top) {
+    scrollPageBy(errorBottom - viewBottom)
+  }
+}
+
+/**
+ * 입력 위치(화면 좌표의 위끝·아래끝). 한 줄 입력은 칸 전체, 가사 칸은 커서가 있는 줄이다.
+ * 가사 칸의 커서 줄은 커서 앞 줄바꿈 수로 어림한다. 오류가 난 가사는 공백·보이지 않는 문자뿐이라 자동 줄바꿈이 거의 없다.
+ * 줄은 칸 위끝 + 위 테두리 + 위 여백에서 칸 안 스크롤만큼 올라간 곳부터 줄 높이씩 쌓인다. 지금 가사 칸은 Tailwind
+ * preflight로 테두리가 0이고 경계(ring)는 box-shadow라 배치에 들어가지 않지만, 테두리를 바꿔도 맞도록 계산에 넣어 둔다
+ */
+function inputPosition(control: HTMLInputElement | HTMLTextAreaElement): { top: number; bottom: number } {
+  const rect = control.getBoundingClientRect()
+  if (!(control instanceof HTMLTextAreaElement)) return { top: rect.top, bottom: rect.bottom }
+  const style = getComputedStyle(control)
+  const px = (value: string) => parseFloat(value) || 0
+  const lineHeight = px(style.lineHeight) || px(style.fontSize) * 1.2
+  const line = control.value.slice(0, control.selectionStart).split('\n').length
+  const bottom = rect.top + px(style.borderTopWidth) + px(style.paddingTop) - control.scrollTop + line * lineHeight
+  return { top: bottom - lineHeight, bottom }
+}
+
+/** 문서를 세로로 dy만큼 바로 스크롤한다. 소수점 픽셀만큼 덜 움직여 레이블·문구 끝이 가려지지 않게 바깥쪽으로 반올림한다 */
+function scrollPageBy(dy: number): void {
+  window.scrollBy({ top: dy < 0 ? Math.floor(dy) : Math.ceil(dy), behavior: 'instant' })
+}
 
 interface SongFormEditorProps {
   pageTitle: string
@@ -162,6 +241,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
   // 저장을 한 번 시작했으면 true. 상태가 아니라 ref인 이유: 같은 화면이 다시 그려지기 전에 연달아 온
   // 제출(더블 탭·Enter 연타)도 바로 막아야 한다. 저장이 실패하면 풀어서 다시 시도할 수 있게 한다
   const savingRef = useRef(false)
+  const headerRef = useRef<HTMLElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const lyricsRef = useRef<HTMLTextAreaElement>(null)
   const failureRef = useRef<HTMLDivElement>(null)
@@ -215,17 +295,27 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
       nextErrors.title !== undefined ? 'title' : nextErrors.lyrics !== undefined ? 'lyrics' : null
     if (firstInvalid !== null) {
       const control = firstInvalid === 'title' ? titleRef.current : lyricsRef.current
-      control?.focus()
-      // 포커스는 입력 위치(가사 칸이면 맨 위)만 보이게 스크롤한다. 큰 가사 칸(최소 288px)은 위쪽이 보이면 스크롤하지 않아
-      // 칸 아래의 오류 문구가 작은 화면에서 화면 밖에 남는다. 이유를 읽을 수 있게 문구까지 보이게 한다
-      document.getElementById(errorId(firstInvalid))?.scrollIntoView({ block: 'nearest' })
+      if (control !== null) {
+        // 브라우저 기본 포커스 스크롤이 입력 위치를 화면 안으로 가져온다. 이어서 고정 헤더에 가린 레이블을 내리고
+        // (내리면 커서 줄이 화면 아래로 나가면 레이블 대신 커서 줄을 지킨다), 칸 아래 오류 문구는 지킨 위끝(레이블 또는
+        // 커서 줄)과 한 화면에 들어갈 때만 보이게 한다(revealInvalidField 참고)
+        control.focus()
+        revealInvalidField(control, document.getElementById(errorId(firstInvalid)), headerRef.current)
+      }
       return
     }
 
-    // 수정 폼에서 바꾼 것이 없으면(이탈 확인과 같은 변경 판정) 쓰지 않는다. 저장하면 내용은 같은데 수정 시각만 바뀌어
-    // 목록 순서가 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복) 들어오면 열린 폼의
-    // 제목 입력에서 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다(다시 제출해도 무시)
-    if (route.name === 'edit' && !isFormDirty(initial, values)) {
+    // 수정 폼에서 바꾼 것이 없고(이탈 확인과 같은 변경 판정) 곡이 저장소에 그대로 있으면 쓰지 않는다. 저장하면 내용은 같은데
+    // 수정 시각만 바뀌어 목록 순서가 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복)
+    // 들어오면 열린 폼의 제목 입력에서 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다.
+    // - 곡이 있는지 확인하는 이유: 폼을 연 뒤 다른 탭에서 곡이 삭제됐거나 저장값이 손상·접근 불가가 됐으면 getSongById가
+    //   undefined다. 그때는 아래 저장 경로(saveSong)로 보내 not-found·corrupted·unavailable 안내를 띄우고 입력·주소를
+    //   그대로 둔다(저장소가 거부하므로 쓰지 않는다). 그냥 뷰어로 가면 폼에 남아 있던 그 곡의 마지막 사본이 안내 없이 닫힌다.
+    // - 다른 탭에서 제목 등을 바꾼 경우(곡은 있음)는 쓰지 않고 뷰어로 간다. 이 폼의 옛 값으로 다른 탭의 변경을 덮지 않는다.
+    // - savingRef·disarm: 뷰어에서 연 폼이면 돌아가는 이동이 history.back()이라 비동기다. 그 이동이 도착하기 전에 값을 바꾸고
+    //   다시 제출해도 쓰지 않고(savingRef), 그 이동과 새로고침·탭 닫기가 이탈 확인에 막히지 않게 한다(disarm).
+    //   tests/appIntegration.test.tsx의 '이동 도착 전 값 변경' 시험이 두 줄을 고정한다
+    if (route.name === 'edit' && !isFormDirty(initial, values) && getSongById(route.songId) !== undefined) {
       savingRef.current = true
       disarm()
       finishEditSave(route.songId)
@@ -256,7 +346,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
   return (
     <>
       {/* 스크롤해도(가사가 길거나 가상 키보드로 보이는 높이가 줄어도) 취소·저장 버튼이 보이도록 상단에 고정한다 */}
-      <header className="sticky top-0 z-10 border-b border-white/10 bg-app-bg pt-[env(safe-area-inset-top,0px)]">
+      <header ref={headerRef} className="sticky top-0 z-10 border-b border-white/10 bg-app-bg pt-[env(safe-area-inset-top,0px)]">
         <div className="grid min-h-14 grid-cols-[1fr_auto_1fr] items-center gap-2 px-2">
           <button
             type="button"

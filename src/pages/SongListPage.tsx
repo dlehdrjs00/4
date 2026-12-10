@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, RefObject } from 'react'
 import { ListMusic, Plus, SearchX, Star, X } from 'lucide-react'
 import { getSongLoadStatus, getSongs, toggleFavorite } from '../storage/songStorage.ts'
@@ -31,7 +31,7 @@ interface ToggleFailure {
   songId: string
   /** 안내 본문. 뷰어 즐겨찾기 실패 안내와 같은 문구(songActionFailureDetail)다 */
   detail: string
-  /** 키보드로 누른 별이면 true: 안내가 화면 밖에 있으면 보이게 스크롤한다(ToggleFailureNotice 참고) */
+  /** 키보드로 누른 별이면 true: 안내가 화면 밖에 있으면 보이게 스크롤한다. 터치·마우스면 스크롤하지 않는다(ToggleFailureNotice 참고) */
   reveal: boolean
 }
 
@@ -113,6 +113,12 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
   const firstSongButtonRef = useRef<HTMLButtonElement>(null)
   const listHeadRef = useRef<HTMLDivElement>(null)
   const addSongButtonRef = useRef<HTMLButtonElement>(null)
+  // 별 실패 안내 상자(ToggleFailureNotice). 안내를 그리지 않을 때는 null이다
+  const failureBoxRef = useRef<HTMLDivElement>(null)
+  // '곡 추가' 버튼을 숨기는 중인지(별 실패 안내와 겹치는 동안, syncAddSongHidden 참고).
+  // 스크롤할 때마다 재므로 값이 바뀔 때만 상태를 바꾸려고 지금 값을 ref에도 둔다
+  const [addSongHidden, setAddSongHidden] = useState(false)
+  const addSongHiddenRef = useRef(false)
 
   useDocumentTitle()
 
@@ -161,6 +167,47 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
         break
     }
   })
+
+  /**
+   * 별 실패 안내가 오른쪽 아래 고정 '곡 추가' 버튼과 겹치는지 재서, 겹치는 동안만 버튼을 숨긴다(값이 바뀔 때만 상태를 바꾼다).
+   *
+   * 왜 숨기는가: 화면 아래쪽 카드(끝까지 내린 목록의 마지막 카드 등)의 별이 실패하면 안내가 버튼 자리에 생겨, 안내 본문 끝과
+   * '안내 닫기'가 버튼에 가리고 닫으려던 누름이 곡 추가 폼을 연다. 그렇다고 안내를 버튼 위로 스크롤해 올리면 누른 별도 함께
+   * 올라가, 같은 자리를 다시 누른 재시도가 안내 본문·'안내 닫기'·다른 카드 링크에 떨어진다(ToggleFailureNotice 참고).
+   * 그래서 화면은 그대로 두고 버튼을 숨긴다. visibility: hidden(invisible)은 보이지 않고 누를 수 없으며 Tab 순서와
+   * 화면 읽기 프로그램에서도 빠지지만 자리(크기)는 그대로라, 숨긴 동안에도 겹침을 잴 수 있다.
+   * 안내가 사라지거나(닫기·재시도 성공·다른 카드 성공·검색으로 그 카드가 빠짐) 스크롤해 겹치지 않게 되면 다시 보인다.
+   *
+   * 예외: 버튼에 포커스가 있으면 숨기지 않는다. 포커스가 있는 버튼을 숨기면 브라우저(Chromium)가 포커스를 문서 처음(body)으로
+   * 옮겨 키보드·화면 읽기 프로그램 사용자가 위치를 잃는다. 포커스가 떠나면(onBlur) 다시 잰다.
+   * ref와 상태 설정 함수만 쓰므로 처음 만든 함수를 계속 쓴다(스크롤·창 크기 리스너에 그대로 건다).
+   */
+  const syncAddSongHidden = useCallback(() => {
+    const box = failureBoxRef.current
+    const addSong = addSongButtonRef.current
+    const hidden = box !== null && addSong !== null && document.activeElement !== addSong && isCoveredBy(box, addSong)
+    if (hidden === addSongHiddenRef.current) return
+    addSongHiddenRef.current = hidden
+    setAddSongHidden(hidden)
+  }, [])
+
+  // 그릴 때마다 다시 잰다: 안내가 생기거나 사라질 때, 검색·즐겨찾기만 보기로 안내가 화면에서 움직일 때.
+  // 키보드로 누른 별의 안내 스크롤(ToggleFailureNotice의 효과)은 자식의 효과라 이보다 먼저 끝나므로, 스크롤한 뒤의 자리를 잰다
+  useLayoutEffect(() => {
+    syncAddSongHidden()
+  })
+
+  // 안내가 있는 동안 스크롤·창 크기 변경(화면 회전 등)으로 겹침이 바뀌면 따라간다(passive: 스크롤을 막거나 늦추지 않는다)
+  const hasToggleFailure = toggleFailure !== null
+  useEffect(() => {
+    if (!hasToggleFailure) return
+    window.addEventListener('scroll', syncAddSongHidden, { passive: true })
+    window.addEventListener('resize', syncAddSongHidden, { passive: true })
+    return () => {
+      window.removeEventListener('scroll', syncAddSongHidden)
+      window.removeEventListener('resize', syncAddSongHidden)
+    }
+  }, [hasToggleFailure, syncAddSongHidden])
 
   function handleToggleFavorite(songId: string, event: MouseEvent<HTMLButtonElement>) {
     const button = event.currentTarget
@@ -324,9 +371,9 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
                     {toggleFailure?.songId === song.id && (
                       <ToggleFailureNotice
                         key={toggleFailure.seq}
+                        boxRef={failureBoxRef}
                         detail={toggleFailure.detail}
                         reveal={toggleFailure.reveal}
-                        addSongButtonRef={addSongButtonRef}
                         onDismiss={(event) => handleDismissFailure(song.id, event)}
                       />
                     )}
@@ -351,14 +398,16 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
             {/*
               곡 추가: 오른손 엄지가 닿는 오른쪽 아래에 고정한다. 바깥 상자는 화면 가운데 max-w-md 열과 같은 폭이라
               데스크톱에서도 버튼이 열의 오른쪽 안쪽에 놓인다. 바깥 상자는 누름을 통과시키고(pointer-events-none)
-              버튼만 누를 수 있다. 아래쪽 안전 영역(홈 인디케이터) 위에 둔다
+              버튼만 누를 수 있다. 아래쪽 안전 영역(홈 인디케이터) 위에 둔다.
+              별 실패 안내와 겹치는 동안은 숨긴다(invisible = visibility: hidden. 이유는 syncAddSongHidden 참고)
             */}
             <div className="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto flex w-full max-w-md justify-end px-4 pb-[calc(env(safe-area-inset-bottom,0px)_+_1rem)]">
               <button
                 ref={addSongButtonRef}
                 type="button"
                 onClick={openNewSong}
-                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-app-focus pr-6 pl-5 text-base font-semibold text-zinc-950 shadow-lg shadow-black/50 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-sky-400"
+                onBlur={syncAddSongHidden}
+                className={`pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-app-focus pr-6 pl-5 text-base font-semibold text-zinc-950 shadow-lg shadow-black/50 transition-colors hover:bg-sky-300 focus-visible:outline-2 focus-visible:outline-offset-2 outline-app-focus active:bg-sky-400${addSongHidden ? ' invisible' : ''}`}
               >
                 <Plus aria-hidden="true" className="size-6" />곡 추가
               </button>
@@ -371,11 +420,11 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
 }
 
 interface ToggleFailureNoticeProps {
+  /** 안내 상자. 목록 화면이 이 상자와 오른쪽 아래 '곡 추가' 버튼의 겹침을 잰다(syncAddSongHidden) */
+  boxRef: RefObject<HTMLDivElement | null>
   detail: string
   /** 키보드로 누른 별이면 true. 안내가 화면 밖에 있으면 보이게 스크롤한다 */
   reveal: boolean
-  /** 오른쪽 아래에 고정된 '곡 추가' 버튼. 터치·마우스로 실패했을 때 안내가 이 버튼에 가려지는지 본다 */
-  addSongButtonRef: RefObject<HTMLButtonElement | null>
   onDismiss: (event: MouseEvent<HTMLButtonElement>) => void
 }
 
@@ -384,25 +433,26 @@ interface ToggleFailureNoticeProps {
  *
  * 왜 카드 바로 아래인가: 목록 위쪽에 두면 아래로 스크롤한 상태에서는 보이지 않고, 안내가 들어간 만큼 카드가 밀려
  * 다시 누르려던 별 자리에 다른 카드가 온다. 카드 아래에 넣으면 누른 별은 제자리에 있어 같은 자리를 다시 눌러 재시도할 수 있다.
- * 같은 이유로 터치·마우스로 눌렀을 때는 스크롤하지 않는다. 스크롤하면 손가락·포인터 밑으로 안내의 닫기 버튼이
- * 들어와, 재시도하려던 누름이 닫기가 된다. 키보드로 눌렀을 때만(reveal) 안내가 보이게 가장 가까운 쪽으로 조금 스크롤한다.
- * 예외: 끝까지 내린 목록의 마지막 카드처럼 안내가 화면 맨 아래에 생겨 고정 '곡 추가' 버튼과 겹치면, 본문 끝과 닫기 버튼이
- * 그 버튼에 가려 읽을 수 없고 닫으려던 누름이 곡 추가가 된다. 이때만 터치·마우스여도 같은 방식으로 스크롤해 안내를
- * 버튼 위로 올린다(list-scroll-margin의 아래 여백이 버튼 영역보다 1rem 크다). 별도 함께 올라가므로 같은 자리를 천천히
- * 다시 누르면 닫기 버튼이 눌릴 수 있다(안내만 닫힌다). 가려진 닫기를 누르려다 곡 추가 폼으로 넘어가는 것보다 낫다고 본다.
- * 겹치지 않으면 스크롤하지 않으므로 누른 별은 제자리에 있다.
+ *
+ * 왜 터치·마우스로 눌렀을 때는 스크롤하지 않는가: 스크롤하면 누른 별이 손가락·포인터 밑에서 움직이고 그 자리에 안내 본문·
+ * '안내 닫기'·아래 카드의 링크가 들어와, 재시도하려던 누름이 아무 일도 하지 않거나 안내를 닫거나 다른 곡 뷰어를 연다.
+ * '곡 추가' 버튼과 겹칠 때만 스크롤하던 때에 별이 화면 아래 약 100~260px에 있는 카드에서 실제로 그랬다.
+ * 안내가 화면 아래쪽에 생겨 고정 '곡 추가' 버튼과 겹치면 목록 화면이 겹치는 동안 그 버튼을 숨긴다(syncAddSongHidden).
+ * 그래서 화면 안에 있는 안내 부분과 '안내 닫기'는 가려지지 않는다. 안내 일부가 화면 아래로 나가면 사용자가 스크롤해 읽는다
+ * (목록 아래 여백이 버튼 영역보다 커서 끝까지 내리면 안내 전체가 버튼 위로 올라오고, 그때는 버튼이 다시 보인다).
+ *
+ * 키보드로 눌렀을 때만(reveal) 안내가 보이게 가장 가까운 쪽으로 조금 스크롤한다. 키보드에는 '같은 자리를 다시 누르기'가
+ * 없고 포커스는 누른 별에 그대로 있다. list-scroll-margin의 아래 여백이 버튼 영역보다 1rem 커서 보통 버튼과 겹치지 않고,
+ * 그래도 겹치면(안내가 남은 화면보다 큰 경우 등) 터치·마우스 때처럼 버튼을 숨긴다. 이 스크롤은 목록 화면이 겹침을 재기
+ * 전에 끝난다(자식의 효과가 부모의 효과보다 먼저 실행된다).
  */
-function ToggleFailureNotice({ detail, reveal, addSongButtonRef, onDismiss }: ToggleFailureNoticeProps) {
-  const boxRef = useRef<HTMLDivElement>(null)
-
+function ToggleFailureNotice({ boxRef, detail, reveal, onDismiss }: ToggleFailureNoticeProps) {
   useLayoutEffect(() => {
-    const box = boxRef.current
-    if (box === null) return
-    if (reveal || isCoveredBy(box, addSongButtonRef.current)) box.scrollIntoView({ block: 'nearest' })
-  }, [reveal, addSongButtonRef])
+    if (reveal) boxRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [reveal, boxRef])
 
   return (
-    // list-scroll-margin(index.css): 스크롤해 보일 때 위쪽 검색창·오른쪽 아래 '곡 추가' 버튼에 가리지 않게 한다
+    // list-scroll-margin(index.css): 키보드로 눌러 스크롤해 보일 때 위쪽 검색창·오른쪽 아래 '곡 추가' 버튼에 가리지 않게 한다
     <div
       ref={boxRef}
       className="list-scroll-margin mt-2 flex items-start gap-1 rounded-2xl border border-red-300/30 bg-red-400/10 py-2 pr-1 pl-4"

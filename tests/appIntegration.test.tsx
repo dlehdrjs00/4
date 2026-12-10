@@ -9,6 +9,8 @@
  *    실제 자리 겹침(폼 '저장' ↔ 뷰어 '곡 삭제' 등)과 터치 탭은 scripts/verify-phase2.mjs(Chromium)가 확인한다.
  * 2) 바꾼 것 없는 수정 저장(src/pages/SongFormPage.tsx)
  *    키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더 들어와 열린 수정 폼이 그대로 제출되어도 쓰지 않는다(목록 순서 유지).
+ *    돌아가는 이동(history.back())이 도착하기 전에 값을 바꿔 다시 저장해도 쓰지 않고 이탈 확인 없이 뷰어로 간다.
+ *    이동이 늦게 도착하면 라우터가 폼의 이탈 차단에 묻는데, 라우터는 App이 구독할 때만 이동을 처리하므로 여기서 확인한다.
  * 3) 목록 복귀 포커스(src/pages/SongListPage.tsx)
  *    돌아온 곡의 카드가 없으면(삭제·필터 조건에서 빠짐) 포커스를 body에 남기지 않고 이어서 조작할 곳으로 옮긴다.
  *
@@ -440,6 +442,60 @@ describe('수정 폼: 바꾼 것 없이 저장하면 쓰지 않고 원래 뷰어
     await press(button('목록으로 돌아가기'), 0)
     await settle()
     expect(cardIds()).toEqual(['C', 'A', 'B', 'D'])
+  })
+
+  // 뷰어에서 연 폼은 돌아가는 이동이 history.back()이라 비동기다. 그 이동이 도착하기 전에 값을 바꾸고 다시 저장해도
+  // 쓰지 않고(SongFormPage의 savingRef), 새로고침·탭 닫기(beforeunload)와 늦게 도착한 그 이동을 이탈 확인이 막지 않는다(disarm).
+  // 앱이 부른 history.back()을 붙잡아 두었다가 실행해 도착 시점을 정한다. 1초 넘게 걸려 도착하면 라우터는 앱이 부른
+  // 뒤로가기로 치지 않고(router.ts PENDING_BACK_TIMEOUT_MS) 폼의 이탈 차단에 묻는다
+  it.each([
+    { arrival: '1초 안에 도착', lateMs: 0 },
+    { arrival: '1초 넘게 걸려 도착(느린 기기)', lateMs: 1500 },
+  ])('이동 도착 전 값 변경(이동이 $arrival): 바꾼 것 없이 저장한 뒤 그 이동이 도착하기 전에 제목을 바꿔 다시 저장해도 쓰기 0회, 이탈 확인 없이 원래 뷰어', async ({ lateMs }) => {
+    await mountApp(QA_SONGS)
+    await press(card('D'), 1)
+    await press(button('곡 수정'), 0)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    const realBack = History.prototype.back
+    const held: (() => void)[] = []
+    const back = vi.spyOn(History.prototype, 'back').mockImplementation(function back(this: History) {
+      held.push(() => realBack.call(this))
+    })
+
+    await press(button('저장'), 0)
+    expect(window.location.hash).toBe('#/edit/D')
+    await type('곡 제목', '새벽길 (도착 전 수정)')
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    await press(button('저장'), 0)
+
+    // 붙잡아 둔 이동이 이제 도착한다
+    if (lateMs > 0) {
+      const now = performance.now.bind(performance)
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + lateMs)
+    }
+    await act(async () => {
+      for (const run of held.splice(0)) run()
+    })
+    await settle()
+
+    expect({
+      backRequests: back.mock.calls.length,
+      songWrites: songWrites(setItem),
+      storedD: stored('D'),
+      unloadPrevented: unload.defaultPrevented,
+      dialogOpen: openDialog() !== null,
+      hash: window.location.hash,
+      viewerTitle: viewerTitle(),
+    }).toEqual({
+      backRequests: 1,
+      songWrites: 0,
+      storedD: SONG_D,
+      unloadPrevented: false,
+      dialogOpen: false,
+      hash: '#/song/D',
+      viewerTitle: '새벽길',
+    })
   })
 
   it('대조: 값을 바꾼 수정 저장은 한 번 쓰고 수정 시각을 올린다(ID·생성 시각·별 유지, 목록 순서 반영)', async () => {

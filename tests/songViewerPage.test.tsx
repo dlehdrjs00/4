@@ -4,7 +4,8 @@
  * - 뷰어만 마운트한 테스트는 이동을 location·history로 확인한다. 'App 통합'은 App을 마운트해 목록 ↔ 뷰어 왕복을 본다.
  * - 라우터는 모듈 상태(확정 항목)를 가지므로 테스트마다 시작 주소를 정한 뒤 모듈을 새로 불러온다(vi.resetModules).
  * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView는 최소 동작으로 채운다. 모달의 실제 동작(뒤쪽 비활성)·
- *   레이아웃(320px 헤더·안내 위치)·실제 스크롤은 Chromium 브라우저 확인으로 넘긴다.
+ *   레이아웃(헤더 줄 수·안내 위치와 겹침)·실제 스크롤은 Chromium 브라우저 확인으로 넘긴다. jsdom은 배치를 계산하지 않으므로
+ *   '배치' 묶음은 배치를 결정하는 DOM 구조(안내가 헤더 밖·가사 영역 상자 안)와 그 배치를 만드는 클래스만 고정한다.
  * - 쓰기 실패·손상 주입과 고정 데이터는 이 테스트 안에서만 쓴다.
  */
 import { act, createElement } from 'react'
@@ -748,6 +749,106 @@ describe('삭제', () => {
     await click(button('즐겨찾기'))
     expect(alerts()).toHaveLength(0)
   })
+})
+
+// ---------------------------------------------------------------------------
+// 배치: 헤더 줄바꿈 묶음과 쓰기 실패 안내의 자리
+// ---------------------------------------------------------------------------
+
+describe('배치', () => {
+  /** class 속성의 토큰들(Tailwind 클래스) */
+  function classes(el: Element | null | undefined): string[] {
+    return (el?.getAttribute('class') ?? '').split(/\s+/).filter(Boolean)
+  }
+
+  function header(): HTMLElement {
+    const found = scope().querySelector('header')
+    if (!found) throw new Error('헤더 없음')
+    return found
+  }
+
+  it('헤더: 목록 복귀·제목·버튼 묶음 순서, 즐겨찾기·수정·삭제는 한 묶음으로 함께 다음 줄로 내려가고 제목은 3rem보다 좁을 때만 줄바꿈시킨다', async () => {
+    seed([SONG_A])
+    await openFromList('A')
+
+    const h1 = header().querySelector('h1')
+    const group = button('즐겨찾기').parentElement
+    expect(Array.from(header().children)).toEqual([button('목록으로 돌아가기'), h1, group])
+    expect(Array.from(group?.children ?? []).map((el) => el.getAttribute('aria-label'))).toEqual(['즐겨찾기', '곡 수정', '곡 삭제'])
+    // 폭이 모자라면 줄을 바꾸고(flex-wrap), 묶음은 다음 줄 오른쪽 끝에 줄어들지 않고 붙는다(ml-auto·shrink-0).
+    // 제목은 기본 폭 3rem에서 남는 폭을 다 쓰며 말줄임한다. 3rem보다 좁아질 때만 묶음이 내려간다(6rem이면 280px 폭·글자 1.5배
+    // 390px·글자 2배 가로 568px에서도 두 줄이 되어 가사 영역이 준다)
+    expect(classes(header())).toContain('flex-wrap')
+    expect(classes(h1)).toEqual(expect.arrayContaining(['min-w-0', 'flex-[1_1_3rem]', 'truncate']))
+    expect(classes(group)).toEqual(expect.arrayContaining(['ml-auto', 'shrink-0']))
+  })
+
+  it.each<[string, () => Promise<void>]>([
+    ['즐겨찾기', () => click(button('즐겨찾기'))],
+    ['삭제', confirmDelete],
+  ])(
+    '쓰기 실패 안내(%s)는 헤더 밖, 가사 본문과 같은 가사 영역 상자 안에서 아래쪽에 상자 높이를 넘지 않게 겹치고 본문만 스크롤한다',
+    async (_label, fail) => {
+      seed([SONG_A, SONG_B])
+      await openFromList('A')
+      const main = lyricsMain()
+      main.scrollTop = 250
+      // 가사 영역 상자: 헤더의 형제(뷰어 바로 아래)이고, 실패 전에는 가사 본문만 담는다
+      const area = main.parentElement
+      if (!area) throw new Error('가사 영역 상자 없음')
+      expect(area.parentElement).toBe(header().parentElement)
+      expect(area).not.toBe(header().parentElement)
+      expect(Array.from(area.children)).toEqual([main])
+      // 가사 본문은 상자를 꽉 채우고 그 안에서만 스크롤한다
+      expect(classes(main)).toEqual(expect.arrayContaining(['min-h-0', 'flex-1', 'overflow-y-auto']))
+      failWrites()
+
+      await fail()
+
+      const shown = alerts()
+      expect(shown).toHaveLength(1)
+      const alert = shown[0]
+      // 안내는 헤더·가사 본문 밖, 가사 영역 상자 안에서 가사 본문 다음(문서 순서 = Tab 순서: 헤더 → 가사 → 안내. 안내 본문이
+      // 넘쳐 스크롤 상자가 되면 Chromium은 그 본문도 안내 닫기 앞에서 한 번 멈춘다)
+      expect(header().contains(alert)).toBe(false)
+      expect(main.contains(alert)).toBe(false)
+      expect(area.children).toHaveLength(2)
+      const notice = area.children[1]
+      expect(area.children[0]).toBe(main)
+      expect(notice.contains(alert)).toBe(true)
+      // 닫기 버튼은 안내 상자 안, 알림 내용(role="alert") 밖
+      const close = button('안내 닫기')
+      const card = alert.closest('.pointer-events-auto')
+      expect(card !== null && notice.contains(card) && card.contains(close)).toBe(true)
+      expect(alert.contains(close)).toBe(false)
+      // 배치 클래스: 가사 영역 상자가 기준(relative)이고, 안내는 그 아래쪽에 붙어(absolute·bottom-0) 상자 높이를 넘지 않으며
+      // (max-h-full) 누름은 통과시킨다(pointer-events-none, 안내 상자만 누를 수 있음). 본문이 넘치면 알림 내용 안에서 스크롤한다
+      expect(classes(area)).toEqual(expect.arrayContaining(['relative', 'flex', 'flex-col', 'flex-1', 'min-h-0']))
+      expect(classes(notice)).toEqual(
+        expect.arrayContaining(['pointer-events-none', 'absolute', 'bottom-0', 'max-h-full', 'flex', 'flex-col']),
+      )
+      expect(classes(alert)).toContain('overflow-y-auto')
+      expect(classes(close)).toContain('shrink-0')
+      // 높이 상한이 알림 내용까지 전해지는 사슬: 안내(max-h-full, 세로 flex) → 카드(min-h-0) → 빨간 테두리 줄(min-h-0) →
+      // 알림 내용(줄 높이로 늘어나 overflow-y-auto). 하나라도 빠지면(카드·줄의 min-h-0, 줄의 items-start) 긴 문구가 상한을
+      // 넘어 화면 아래로 넘치고 알림 내용이 스크롤되지 않아 끝을 읽을 수 없다. jsdom은 배치를 계산하지 않아 클래스로 고정한다
+      const row = alert.parentElement
+      expect(card?.parentElement).toBe(notice)
+      expect(row?.parentElement).toBe(card)
+      expect(classes(card)).toEqual(expect.arrayContaining(['flex', 'flex-col', 'min-h-0']))
+      expect(classes(row)).toEqual(expect.arrayContaining(['flex', 'min-h-0']))
+      expect(classes(row)).not.toContain('items-start')
+      // 가사 본문 요소·스크롤 위치·포커스 가능 여부는 그대로
+      expect(lyricsMain()).toBe(main)
+      expect(main.scrollTop).toBe(250)
+      expect(main.tabIndex).toBe(0)
+
+      // 닫으면 가사 영역 상자에는 다시 가사 본문만 남는다
+      await click(close)
+      expect(alerts()).toHaveLength(0)
+      expect(Array.from(area.children)).toEqual([main])
+    },
+  )
 })
 
 // ---------------------------------------------------------------------------
