@@ -33,6 +33,7 @@
  *   P03  검증·이탈: 제목만 비움·가사만 공백·둘 다 비움·보이지 않는 문자만(U+200B·U+3164) → 필드 오류·첫 오류 포커스·쓰기 0회.
  *        일본어·이모지 저장. 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'(+ 거절 뒤 재시도).
  *        원래 값으로 되돌린 폼·저장 성공 뒤 경고 없음, 저장 뒤 뒤로가기로 폼 재진입 없음, 직접 연 #/new·#/edit/<id> 취소.
+ *        바꾼 수정 폼을 새로고침하면 beforeunload 확인 1회(새로고침 전에 앱의 beforeunload 리스너가 등록될 때까지 조건 대기, Y3-N4).
  *        320x568·360x640에서 제목만 채우고 '저장' → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(검토 R4-1).
  *        세로가 좁은 화면(가로 568x320, 글자 200% = html 32px 320x568, 확대 200% 근사 = CSS 뷰포트 160x284·180x320)에서 제출 →
  *        첫 오류 필드의 레이블·커서 줄·오류 문구가 고정 헤더 아래에 보이고, 이어서 입력한 글자가 보임(빈 줄 40개 가사의 커서 맨 앞·
@@ -42,11 +43,23 @@
  *        들어가면 보임)대로 보이며, 이어서 입력한 글자가 보임(W3-N1·W1-NF1). 커서 줄은 앱 코드 없이 이 스크립트가 따로 잰다.
  *        레이블만 헤더 밑에 가려졌고 레이블~커서 줄이 한 화면에 들어감 → 저장 뒤 레이블 위끝 = 헤더 아래끝 + 8px(s4-labelfit),
  *        레이블·커서 줄·문구가 이미 한 화면 안 → scrollY·보이는 영역 위치 그대로·앱 스크롤 호출 0회(s5-still). 확대 2배(CDP page
- *        scale) 빈 가사에서 제목 칸 Enter·'저장' 탭(z1-zoom), 확대 2배에서 커서를 둔 채 저장(z2-zoom-keep, 다시 저장하면 이동 0),
+ *        scale) 빈 가사에서 제목 칸 Enter·'저장' 탭(z1-zoom), 확대 2배에서 커서를 둔 채 저장(z2-zoom-keep),
  *        field-sizing 미지원 흉내(고정 높이 칸, 칸 안 맨 위)에서 커서를 둔 채 저장(f1-nofs-keep), 폼 피드(U+000C) 줄 뒤 커서
- *        (f2-ff) → 커서 줄·문구가 보이는 영역(visualViewport) 안(X1-N1·X4-NF1·X4-NF2·X4-NF4). 앱이 스크롤을 불렀으면(window.scrollBy·
- *        scrollIntoView 호출 기록) 지킬 범위의 위끝이 max(헤더 아래끝, 보이는 영역 위끝) + 8px에, 또는 아래끝이 보이는 영역
- *        아래끝에 ±1px로 맞음('정렬'. 문서·보이는 영역이 끝에 막혀 맞춤 자리까지 못 간 경우만 예외)
+ *        (f2-ff) → 커서 줄·문구가 보이는 영역(visualViewport) 안(X1-N1·X4-NF1·X4-NF2·X4-NF4).
+ *        확대 상태(F16 판단 기준 한 화면, Y1·Y3): 휠로 보이는 영역을 내려 레이블이 그 위로 나간 확대 2배(390x844·320x568)에서 커서를
+ *        둔 채 저장 → 레이블·커서 줄(z3-zoom-top). 폼 맨 위에서 지킬 범위(레이블~문구 또는 커서 줄, 제목 칸)가 지금 한 화면보다
+ *        크지만 보이는 영역을 아래로 옮기면 들어감(확대 2.2배 390x844·데스크톱 1280x800 확대 2배 빈 가사 z4-zoom-room, 가로 568x320
+ *        확대 2배 가사 줄바꿈 3개 z5-zoom-resave, 확대 4배 빈 가사·제목 비움 Enter z6-zoom-tiny) → 첫 저장에 다 보임. 보이는 영역을
+ *        오른쪽·아래로 옮겨 둔 확대 2배 → 보이는 영역 왼끝 그대로(z7-zoom-pan-x). 브라우저 포커스 스크롤만으로 레이블·칸·문구가 다
+ *        보이는 가로 568x320 확대 3배 '저장' 탭 → 앱 스크롤 호출 0회·문구 잘리지 않음(z8-zoom-still). 커서 줄 측정(Y2): (NBSP
+ *        150개 + 줄바꿈) 3줄 뒤 폼 피드 줄의 커서(f3-ff-nbsp), 브라우저 글자 크기 110% 흉내(html{font-size:110%} 스타일을 넣음, 줄 높이
+ *        28.6px) 빈 줄 2300개의 2000번째 줄 → 커서 줄 위끝 = 헤더 아래끝 + 8px(f4-frac-lh). 커서를 둔 채 저장은 '저장' 버튼 요소의
+ *        click()으로 흉내 내고 출력에 '포커스 유지 흉내'로 적는다.
+ *        앱이 스크롤을 불렀으면(window.scrollBy·scrollIntoView 호출 기록) 지킬 범위(F16 배치 규칙: 판단 기준 한 화면 roomMax에 드는
+ *        레이블·문구까지)의 위끝이 max(헤더 아래끝, 보이는 영역 위끝) + 8px에, 또는 아래끝이 보이는 영역 아래끝에 ±1px로 맞고,
+ *        범위가 앱이 판단할 때의 한 화면보다 크면 두 끝이 다 들어오며, 앱이 판단하던 때 이미 다 보였으면 호출이 없어야 함('정렬'.
+ *        문서·보이는 영역이 끝에 막혀 맞춤 자리까지 못 간 경우만 예외). z1·z2·z3~z8·f3·f4는 이어서 같은 상태에서 '저장' click()을
+ *        한 번 더 불러 앱 스크롤 호출 0회·scrollY·보이는 영역 위끝 그대로인지 본다('다시 저장 이동 0')
  *   P04  검색·별: QA 2절 데이터(A~D, 가사에 '반딧불')로 검색 예시를 실제 입력으로 재현(카드 순서), X·필터 초기화, 검색 중 쓰기 0회.
  *        카드 별 터치·키보드(Tab 뒤 Enter·Space) → URL 불변·즉시 정렬. 뷰어 별 → 가사 scrollTop 유지.
  *        즐겨찾기만 보기 중 별 끄기 → 카드 빠짐. 목록 복귀·새로고침 뒤 저장된 별과 일치. 동률(updatedAt 같음) → 저장 순서.
@@ -103,7 +116,8 @@
  *   판정에 쓰는 저장 원문은 주입을 거치지 않는 원래 getItem(window.__p2.rawGet)으로 읽는다.
  * - 계측: localStorage setItem·removeItem·clear 호출(키·값·주입 실패 여부), HTMLDialogElement.prototype.showModal 호출 수,
  *   문서에 전달된 click(버튼 이름·event.detail·그때 주소·시각)과 Enter keydown(받은 요소·그때 주소), 마지막 input 이벤트 시각,
- *   beforeunload 대화상자 수(Playwright dialog 이벤트. 수락해 이동을 이어 간다). 기록은 문서 단위라 새로고침하면 비워진다.
+ *   beforeunload 대화상자 수(Playwright dialog 이벤트. 수락해 이동을 이어 간다), window의 beforeunload 리스너 등록·해제 수
+ *   (addEventListener·removeEventListener를 감쌈). 기록은 문서 단위라 새로고침하면 비워진다.
  *   P03 1-4·1-5는 window.scrollBy·scrollTo·scroll과 Element.prototype.scrollIntoView 호출(인자, 전후 scrollY·보이는 영역 위치)도
  *   기록한다(SCROLL_CALLS_INIT. 기록만 하고 원래 함수를 그대로 부른다).
  * - 연속 입력 점검(P02 연속 제출·P08 더블클릭·빠른 두 번 탭)은 두 번째 click이 문서에 전달됐을 때(event.detail 2 이상)만
@@ -124,7 +138,7 @@
  *   스크롤 뒤 200ms는 이전부터 있던 고정 대기로, 아직 조건 대기로 바꾸지 않았다.
  *
  * 전제 조건: scripts/verify-e2e.mjs·verify-sw-update.mjs와 같다. Node 20 이상, 프로젝트 의존성 설치(npm ci), 전역 Playwright와
- * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 2분 55초 걸린다(이 환경 실측 2분 54초~2분 56초).
+ * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 3분 5초 걸린다(이 환경 실측 3분 4초~3분 5초, 그중 P03 약 82초).
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
@@ -418,6 +432,8 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  * - keys: 문서에 전달된 Enter keydown(받은 요소 이름, 자동 반복 여부, 그때 주소). Enter 연타 증거용
  *   (clicks·keys 모두 window 캡처 단계에서 앱의 처리기보다 먼저 기록하므로, 앱이 버린 입력도 전달된 것으로 남는다)
  * - lastInputAt: 마지막 input 이벤트(검색어 입력 등) 시각(performance.now()). 입력에서 목록이 기대 상태가 되기까지 걸린 시간을 잰다
+ * - beforeUnload(): window에 지금 등록된 beforeunload 리스너 수와 등록·해제 호출 수({ listeners, adds, removes }).
+ *   window.addEventListener·removeEventListener를 감싸 센다. 새로고침 전에 앱이 경고를 걸었는지 조건 대기로 확인한다(P03)
  * - reset(): 기록을 비운다(시험할 동작 직전에 부른다)
  */
 const INIT_SCRIPT = `(() => {
@@ -466,6 +482,33 @@ const INIT_SCRIPT = `(() => {
     t.keys.push({ name, repeat: e.repeat, hash: location.hash });
   }, true);
   t.reset = () => { t.writes.length = 0; t.showModal.length = 0; t.clicks.length = 0; t.keys.length = 0; };
+  // beforeunload 리스너 계측: window에 등록·해제된 beforeunload 리스너를 센다. 같은 리스너·capture를 두 번 등록해도
+  // 브라우저처럼 하나로 보고, signal로 해제된 것도 뺀다. 새로고침 전에 앱이 경고를 걸었는지 조건 대기로 확인하는 데 쓴다.
+  // 문서 단위라 새로고침하면 새로 센다(reset()으로 비우지 않는다)
+  const unload = { adds: 0, removes: 0, entries: [] };
+  const winAdd = window.addEventListener, winRemove = window.removeEventListener;
+  const captureOf = (o) => (typeof o === 'boolean' ? o : Boolean(o && o.capture));
+  const dropUnload = (fn, capture) => {
+    const i = unload.entries.findIndex((e) => e.fn === fn && e.capture === capture);
+    if (i >= 0) unload.entries.splice(i, 1);
+  };
+  window.addEventListener = function (type, fn, options) {
+    if (this === window && type === 'beforeunload' && fn) {
+      const capture = captureOf(options);
+      unload.adds += 1;
+      if (!unload.entries.some((e) => e.fn === fn && e.capture === capture)) unload.entries.push({ fn, capture });
+      if (options && typeof options === 'object' && options.signal) options.signal.addEventListener('abort', () => dropUnload(fn, capture));
+    }
+    return winAdd.call(this, type, fn, options);
+  };
+  window.removeEventListener = function (type, fn, options) {
+    if (this === window && type === 'beforeunload' && fn) {
+      unload.removes += 1;
+      dropUnload(fn, captureOf(options));
+    }
+    return winRemove.call(this, type, fn, options);
+  };
+  t.beforeUnload = () => ({ listeners: unload.entries.length, adds: unload.adds, removes: unload.removes });
   if (typeof HTMLDialogElement !== 'undefined') {
     const showModal = HTMLDialogElement.prototype.showModal;
     HTMLDialogElement.prototype.showModal = function (...args) {
@@ -920,14 +963,16 @@ function isExternal(url) {
 
 /**
  * 새 브라우저 컨텍스트(새 프로필). songsRaw·settingsRaw를 주면 앱이 처음 열리기 전에 localStorage에 원문 그대로 넣는다.
+ * 기본은 휴대폰 흉내(MOBILE)이고, device로 isMobile·hasTouch 등을 덮어쓸 수 있다(P03 데스크톱 1280x800 조건: 마우스·터치 없음)
  */
-async function openContext(origin, { songsRaw, settingsRaw, viewport } = {}) {
+async function openContext(origin, { songsRaw, settingsRaw, viewport, device } = {}) {
   const localStorage = []
   if (songsRaw !== undefined) localStorage.push({ name: SONGS_KEY, value: songsRaw })
   if (settingsRaw !== undefined) localStorage.push({ name: SETTINGS_KEY, value: settingsRaw })
   const context = await browser.newContext({
     ...MOBILE,
     ...(viewport ? { viewport } : {}),
+    ...(device ?? {}),
     ...(localStorage.length > 0 ? { storageState: { cookies: [], origins: [{ origin, localStorage }] } } : {}),
   })
   openContexts.add(context)
@@ -1547,15 +1592,25 @@ const rootFontSizeInit = (px) =>
  *   만들지 않는 글자만 있으면 높이 0인 줄이 되어 커서 줄을 1줄 위로 잰다(f2-ff 사례). 줄바꿈으로 끝나는 줄은 실제 칸처럼 줄 높이를
  *   갖고, 값 끝의 줄바꿈 뒤 빈 줄은 textarea가 늘 줄 높이 하나로 그린다. 그 밖의 경우 두 방법의 값은 같다. 커서 앞 글자만 넣어 잰 값도
  *   naiveCaret으로 돌려준다(f2-ff의 전제 확인용).
+ *   복제 칸(과 아래 거울)의 줄 높이는 칸의 '계산 줄 높이 / 계산 글자 크기' 비율(단위 없는 수, normal이면 그대로)로 주고, 옮기는 스타일은
+ *   모두 important로 준다. 계산 줄 높이(px)를 그대로 옮기면 Chromium이 단위 없는 줄 높이와 다르게 반올림해, 글자 크기가 소수일 때(html
+ *   글자 110% 등) 줄마다 1/64px씩 커져 긴 가사에서 커서 줄을 수십 px 아래로 잰다(빈 줄 2000개·글자 110%에서 약 +31px, f4-frac-lh 사례).
+ *   important는 작성자 스타일시트의 important 규칙이 복제에 직접 준 값을 이기지 못하게 하려는 것이다. 앱(F16 inputPosition)도 같은
+ *   방법으로 재지만 이 스크립트는 앱 코드를 쓰지 않고 따로 잰다. 비교용으로 px 줄 높이로 잰 커서 줄 아래끝과의 차(lineHeightPxShift)와,
+ *   커서 앞 줄바꿈 수로 어림한 내용 높이(caretLine × 줄 높이, lineCountDepth)와 잰 내용 높이(caretDepth)도 돌려준다(f3·f4 전제 확인용).
  *   교차 확인으로 같은 글꼴·폭·여백·줄바꿈 규칙의 거울 div 끝에 둔 폭 0 글자(U+200B)의 글자 상자(caretGlyph)도 재고, 글자 상자가
  *   줄 상자 안(1px 허용)에 있는지(caretAgree)를 돌려준다. 어긋나면 두 측정 중 하나가 틀린 것이라 판정을 믿을 수 없다.
  *   caretLine은 커서가 있는 논리 줄 번호(줄바꿈 문자 수 + 1)다. 한 줄 입력 칸(input)은 첫 줄·커서 줄이 칸 자체다
- * - rule: 앱이 지키기로 한 배치 규칙을 이 값들로 다시 계산한 것. top = 보이는 영역 위끝 + 8, room = 보이는 영역 아래끝 - top,
- *   labelFits = 커서 줄 아래끝 - 레이블 위끝 ≤ room(레이블부터 커서 줄까지 한 화면에 들어감), keepTop = labelFits ? 레이블 위끝 : 커서 줄 위끝,
- *   errorFits = 오류 문구 아래끝 - keepTop ≤ room. 들어가는 것은 보여야 한다. 반올림하기 전 값으로 계산해 경계에서도 규칙대로 판정한다
+ * - rule: 앱이 지키기로 한 배치 규칙(F16 revealInvalidField)을 이 값들로 다시 계산한 것. 한 화면 위끝 top = 보이는 영역 위끝 + 8,
+ *   room = 보이는 영역 아래끝 - top(지금 한 화면 높이). movable = 보이는 영역을 옮길 수 있음(visualViewport 높이가 layout viewport
+ *   높이보다 1px 이상 작음: 확대·화면 키보드). roomMax(판단 기준 한 화면 높이) = movable이면 min(보이는 영역 높이, layout viewport 높이 -
+ *   헤더 아래끝) - 8(보이는 영역을 맨 아래 쪽으로 옮겨 헤더를 최대한 벗어나게 했을 때의 한 화면), 아니면 room.
+ *   labelFits = 커서 줄 아래끝 - 레이블 위끝 ≤ roomMax(레이블부터 커서 줄까지 한 화면에 들어감), keepTop = labelFits ? 레이블 위끝 : 커서 줄 위끝,
+ *   errorFits = 오류 문구 아래끝 - keepTop ≤ roomMax. 들어가는 것은 보여야 한다. 반올림하기 전 값으로 계산해 경계에서도 규칙대로 판정한다.
+ *   roomMax·labelSpan·errorSpan은 스크롤 위치에 따라 바뀌지 않으므로 저장 뒤 값으로 계산해도 앱이 판단하던 때와 같다
  * - 보이는 영역·문서: headerBottom(헤더 아래끝), vv(visualViewport 위끝·왼끝·폭·높이·배율), layoutHeight(layout viewport 높이 =
  *   html clientHeight), scrollMax(문서 세로 스크롤 최대값). 가사 칸은 inner(칸 안에서 내용이 보이는 부분 = 테두리 안쪽 clientHeight),
- *   boxScrollTop·boxScrollMax(칸 안 스크롤), fieldSizing(계산된 field-sizing 값), lineHeight도 돌려준다
+ *   boxScrollTop·boxScrollMax(칸 안 스크롤), fieldSizing(계산된 field-sizing 값), lineHeight도 돌려준다. rootFontSize는 html 계산 글자 크기다
  */
 async function fieldView(page, key, message, at = null) {
   return page.evaluate(
@@ -1583,37 +1638,57 @@ async function fieldView(page, key, message, at = null) {
       let naiveCaret = null
       let lineHeight = null
       let inner = null
+      let lineHeightPxShift = null
+      let caretDepth = null
+      let lineCountDepth = null
       if (control.tagName === 'TEXTAREA') {
         lineHeight = px(cs.lineHeight) || px(cs.fontSize) * 1.2
         const borderTop = px(cs.borderTopWidth)
         const contentTop = box.top + borderTop + px(cs.paddingTop) - control.scrollTop
         firstLine = span(contentTop, contentTop + lineHeight)
-        const copied = ['boxSizing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderRightWidth',
-          'borderBottomWidth', 'borderLeftWidth', 'borderStyle', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'whiteSpace',
-          'wordBreak', 'overflowWrap', 'tabSize', 'textIndent']
+        const copied = ['box-sizing', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'border-top-width', 'border-right-width',
+          'border-bottom-width', 'border-left-width', 'border-style', 'font-family', 'font-size', 'font-weight', 'letter-spacing', 'white-space',
+          'word-break', 'overflow-wrap', 'tab-size', 'text-indent']
+        // 줄 높이는 비율(단위 없는 수)로 옮긴다. normal이면 그대로(위 설명 참고)
+        const fontPx = px(cs.fontSize)
+        const lineHeightRatio = px(cs.lineHeight) > 0 && fontPx > 0 ? String(px(cs.lineHeight) / fontPx) : cs.lineHeight
+        const copyStyle = (el, names) => {
+          for (const name of names) el.style.setProperty(name, cs.getPropertyValue(name), 'important')
+          el.style.setProperty('line-height', lineHeightRatio, 'important')
+        }
+        const setImportant = (el, values) => {
+          for (const [name, value] of Object.entries(values)) el.style.setProperty(name, value, 'important')
+        }
         // (1) 줄 상자: 칸의 textarea 복제. 높이를 0으로 잘라(내용 크기 맞춤 field-sizing도 끔) scrollHeight만 남긴다
         const clone = document.createElement('textarea')
         clone.className = control.className
-        for (const p of copied) clone.style[p] = cs[p]
-        // 폭은 칸의 테두리 상자 폭 그대로(boxSizing border-box)라 여백·테두리를 뺀 내용 폭이 칸과 같다
-        Object.assign(clone.style, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', boxSizing: 'border-box', width: `${box.width}px`,
-          height: '0', minHeight: '0', maxHeight: 'none', overflow: 'hidden', resize: 'none' })
-        clone.style.setProperty('field-sizing', 'fixed')
+        copyStyle(clone, copied)
+        // 폭은 칸의 테두리 상자 폭 그대로(box-sizing border-box)라 여백·테두리를 뺀 내용 폭이 칸과 같다
+        setImportant(clone, { position: 'absolute', visibility: 'hidden', left: '0', top: '0', 'box-sizing': 'border-box', width: `${box.width}px`,
+          height: '0', 'min-height': '0', 'max-height': 'none', overflow: 'hidden', resize: 'none', 'field-sizing': 'fixed' })
         // 커서 줄 뒤에 줄바꿈 하나를 붙여 재고, 붙인 빈 줄(줄 높이)을 뺀다(위 설명 참고)
         clone.value = `${before}\n`
         document.body.appendChild(clone)
-        caretBottom = box.top + borderTop + clone.scrollHeight - px(cs.paddingBottom) - lineHeight - control.scrollTop
+        const measured = clone.scrollHeight
+        caretBottom = box.top + borderTop + measured - px(cs.paddingBottom) - lineHeight - control.scrollTop
         caretTop = caretBottom - lineHeight
+        // 비교용: 계산 줄 높이(px)를 그대로 옮겨 잰 값과의 차(f4 전제)
+        clone.style.setProperty('line-height', cs.lineHeight, 'important')
+        lineHeightPxShift = clone.scrollHeight - measured
+        clone.style.setProperty('line-height', lineHeightRatio, 'important')
         clone.value = before
         const naiveBottom = box.top + borderTop + clone.scrollHeight - px(cs.paddingBottom) - control.scrollTop
         naiveCaret = span(naiveBottom - lineHeight, naiveBottom)
         clone.remove()
+        // 커서 줄 아래끝까지의 내용 높이(위아래 여백 제외)와 줄바꿈 수로 어림한 값(커서 앞 줄바꿈 수 + 1줄)
+        caretDepth = caretBottom - contentTop
+        lineCountDepth = before.split('\n').length * lineHeight
         // 칸 안에서 내용이 보이는 부분(테두리 안쪽). field-sizing을 지원하지 않아 칸 높이가 고정되면 내용이 이 안에서 스크롤된다
         inner = span(box.top + borderTop, box.top + borderTop + control.clientHeight)
         // (2) 교차 확인: 거울 div 끝의 폭 0 글자(U+200B). 줄바꿈 위치를 바꾸지 않고 커서 자리의 글자 상자를 갖는다
         const mirror = document.createElement('div')
-        for (const p of ['width', ...copied]) mirror.style[p] = cs[p]
-        Object.assign(mirror.style, { position: 'absolute', visibility: 'hidden', top: '0', left: '0' })
+        copyStyle(mirror, ['width', ...copied])
+        setImportant(mirror, { position: 'absolute', visibility: 'hidden', top: '0', left: '0' })
         mirror.textContent = before
         const mark = document.createElement('span')
         mark.textContent = '\u200b'
@@ -1633,10 +1708,13 @@ async function fieldView(page, key, message, at = null) {
       const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight
       const labelRect = label.getBoundingClientRect()
       const errorRect = error ? error.getBoundingClientRect() : null
-      // 앱 배치 규칙(헤더 아래 8px부터 한 화면 = room)
+      const layoutHeight = document.documentElement.clientHeight
+      // 앱 배치 규칙(헤더 아래 8px부터 한 화면 = room, 판단 기준 한 화면 = roomMax. 위 설명 참고)
       const room = viewBottom - (viewTop + 8)
+      const movable = vv !== null && layoutHeight - vv.height >= 1
+      const roomMax = movable ? Math.min(vv.height, layoutHeight - headerBottom) - 8 : room
       const labelSpan = caretBottom - labelRect.top
-      const labelFits = labelSpan <= room
+      const labelFits = labelSpan <= roomMax
       const keepTop = labelFits ? labelRect.top : caretTop
       const errorSpan = errorRect ? errorRect.bottom - keepTop : null
       return {
@@ -1645,6 +1723,7 @@ async function fieldView(page, key, message, at = null) {
         viewTop: round(viewTop),
         viewBottom: round(viewBottom),
         scrollY: Math.round(window.scrollY),
+        scrollYRaw: window.scrollY,
         label: span(labelRect.top, labelRect.bottom),
         control: span(box.top, box.bottom),
         firstLine,
@@ -1657,20 +1736,26 @@ async function fieldView(page, key, message, at = null) {
         error: errorRect ? span(errorRect.top, errorRect.bottom) : null,
         naiveCaret,
         lineHeight,
+        lineHeightPxShift,
+        caretDepth: caretDepth === null ? null : round(caretDepth),
+        lineCountDepth: lineCountDepth === null ? null : round(lineCountDepth),
         inner,
         boxScrollTop: Math.round(control.scrollTop),
         boxScrollMax: Math.max(0, control.scrollHeight - control.clientHeight),
         fieldSizing: cs.getPropertyValue('field-sizing') || null,
+        rootFontSize: px(getComputedStyle(document.documentElement).fontSize),
         headerBottom: round(headerBottom),
         vv: vv ? { top: vv.offsetTop, left: vv.offsetLeft, width: vv.width, height: vv.height, scale: vv.scale } : null,
-        layoutHeight: document.documentElement.clientHeight,
-        scrollMax: document.documentElement.scrollHeight - document.documentElement.clientHeight,
+        layoutHeight,
+        scrollMax: document.documentElement.scrollHeight - layoutHeight,
         rule: {
           room: round(room),
+          movable,
+          roomMax: round(roomMax),
           labelSpan: round(labelSpan),
           labelFits,
           errorSpan: errorSpan === null ? null : round(errorSpan),
-          errorFits: errorSpan !== null && errorSpan <= room,
+          errorFits: errorSpan !== null && errorSpan <= roomMax,
         },
         focused: document.activeElement === control,
         invalid: control.getAttribute('aria-invalid') === 'true',
@@ -1683,8 +1768,10 @@ async function fieldView(page, key, message, at = null) {
 /** fieldView의 한 부분(label·control·firstLine·caret·error)이 보이는 영역(헤더 아래끝~화면 아래끝) 안에 온전히 있는지(0.5px 허용) */
 const fieldPartVisible = (v, part) => v.found && v[part] !== null && v[part].top >= v.viewTop - 0.5 && v[part].bottom <= v.viewBottom + 0.5
 const FIELD_PART_NAMES = { label: '레이블', control: '칸', firstLine: '첫 줄', caret: '커서 줄', error: '오류 문구' }
+/** 부분 이름. 한 줄 입력 칸(input)의 입력 위치(caret)는 칸 전체다 */
+const fieldPartName = (v, part) => (part === 'caret' && v.tag === 'input' ? '칸' : FIELD_PART_NAMES[part])
 const fieldPartText = (v, part) =>
-  `${FIELD_PART_NAMES[part]} ${v.found && v[part] ? `${Math.round(v[part].top)}~${Math.round(v[part].bottom)}${fieldPartVisible(v, part) ? '' : '(안 보임)'}` : '없음'}`
+  `${fieldPartName(v, part)} ${v.found && v[part] ? `${Math.round(v[part].top)}~${Math.round(v[part].bottom)}${fieldPartVisible(v, part) ? '' : '(안 보임)'}` : '없음'}`
 /** waitFor 조건: 레이블 문구의 필드가 포커스·aria-invalid이고 그 필드의 오류 문구(aria-describedby)가 message다 */
 const fieldErrorShown = ({ labelText, message }) => {
   const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
@@ -1788,51 +1875,105 @@ async function waitViewSettled(page, limit = 2000) {
     limit,
   )
 }
+/** 커서 줄 끝에 더 허용하는 폭(px). 가사 칸 줄 높이가 소수 px이면 1, 아니면(한 줄 입력 칸 포함) 0.5(아래 alignCheck 설명 참고) */
+function caretLineSlack(v) {
+  return v.tag === 'textarea' && !Number.isInteger(v.lineHeight) ? 1 : 0.5
+}
 /**
- * '정렬' 단언(P03 커서 줄 사례). 앱이 제출 처리 중에 스크롤을 불렀으면(calls) 저장 뒤 지킬 범위가 한 화면에 맞춰져 있어야 한다:
- * 위끝이 한 화면 위끝(max(헤더 아래끝, 보이는 영역 위끝) + 8)에, 또는 아래끝이 보이는 영역 아래끝에 ±1px로 온다. 맞춤 없이 그냥
- * 보이게만 하면(예: 늘 커서 줄 위끝에 맞추거나 덜 움직임) 레이블·문구가 규칙대로 놓이지 않으므로 '보임'과 따로 본다.
- * - 지킬 범위는 fieldView의 앱 배치 규칙을 앱이 판단하던 때의 한 화면 높이로 다시 계산한다. 확대 상태에서 보이는 영역이 헤더 아래로
- *   옮겨지면 한 화면이 커지므로, 첫 스크롤 호출 직전의 보이는 영역 위끝 V로 room = (V + 보이는 영역 높이) - (max(헤더 아래끝, V) + 8).
- *   레이블~커서 줄이 room에 들면 위끝은 레이블 위끝, 아니면 커서 줄 위끝. 그 위끝부터 문구 아래끝까지 room에 들면 아래끝은 커서 줄·문구
- *   중 아래쪽, 아니면 커서 줄 아래끝이다. 보이는 영역까지 옮기는 경우(확대)도 앱은 같은 규칙으로 위끝·아래끝을 맞춘다.
- * - 문서와 보이는 영역이 모두 끝(맨 아래·맨 위)에 닿아 맞춤 자리까지 못 간 경우만 예외로 받는다. 앱 규칙에서 아래로 옮기는 것은
- *   아래끝 맞춤뿐이고(위끝이 가려졌을 때만 위로 옮겨 위끝에 맞춤), 끝에 막히면 맞추려던 끝이 맞춤 자리에 못 미친 채 남는다. 그래서
- *   아래 끝에 막혔으면 위끝이 한 화면 안이고 아래끝이 한 화면 아래끝보다 1px 넘게 위로 올라오지 않았어야 하며(더 위면 아래끝 맞춤보다
- *   더 내린, 또는 내리려 한 지나친 스크롤), 맨 위에 막혔으면 아래끝이 한 화면 안이고 위끝이 맞춤 자리보다 1px 넘게 아래로 내려가지
- *   않았어야 한다. 남는 쪽 끝이 맞춤 자리를 넘지 않았는지 보지 않으면 늘 위끝에 맞추는 지나친 스크롤(문서 끝에서 멈춤)이, 끝이 한
- *   화면 안인지 보지 않으면 한 화면 밖 범위(고정 높이 칸 안에 가려진 커서 줄)가 통과한다
- * - 앱이 스크롤을 부르지 않았으면(브라우저 포커스 스크롤만 일어남) 판정하지 않는다('보임'만 본다)
+ * '정렬' 단언(P03 커서 줄 사례). 앱 배치 규칙(F16 revealInvalidField)을 이 스크립트의 측정(fieldView)으로 다시 계산해 저장 뒤 지킬
+ * 범위가 규칙대로 놓였는지 본다. 맞춤 없이 그냥 보이게만 하면(예: 늘 커서 줄 위끝에 맞추거나 덜·더 움직임) 레이블·문구가 규칙대로
+ * 놓이지 않으므로 '보임'과 따로 본다.
+ * - 지킬 범위: 레이블~커서 줄이 판단 기준 한 화면(fieldView rule.roomMax)에 들면 위끝은 레이블 위끝, 아니면 커서 줄 위끝. 그 위끝부터
+ *   문구 아래끝까지 roomMax에 들면 아래끝은 커서 줄·문구 중 아래쪽, 아니면 커서 줄 아래끝(한 줄 입력 칸은 커서 줄 대신 칸 전체).
+ *   roomMax는 보이는 영역을 옮길 수 있으면(rule.movable) 보이는 영역을 맨 아래 쪽으로 옮겼을 때의 한 화면 높이, 아니면 지금 한 화면
+ *   높이다. fieldView는 0.1px로 반올림한 값을 돌려주므로 경계에서 0.1px 여유를 둔다.
+ * - 저장 뒤 한 화면: 위끝 = max(헤더 아래끝, 보이는 영역 위끝) + 8, 아래끝 = 보이는 영역 아래끝(fieldView viewTop·viewBottom).
+ *   허용 오차(앱이 1px 이하 어긋남을 고치지 않는 폭)는 보이는 영역을 옮길 수 있으면 1px, 아니면 0이다.
+ * - 끝이 커서 줄이면 그 끝에 0.5px를 더 허용한다. 커서 줄은 복제 칸 scrollHeight(정수)로 재므로 0.5px 남짓 어긋날 수 있다.
+ *   줄 높이가 소수 px이면(글자 110% 흉내 f4-frac-lh: 28.6px, 칸 여백도 소수) 0.5px 대신 1px를 더 허용한다(caretLineSlack). 앱과 이
+ *   스크립트가 서로 다른 복제 칸(앱은 위아래 여백 0, 이 스크립트는 여백 포함)의 scrollHeight를 각각 정수로 반올림해 재므로 두 값이
+ *   1px 가까이 어긋나고, 앱이 문서 스크롤 양을 바깥쪽 정수로 올리는 몫(1px 미만)이 더해진다(F16 실측 위끝 차 1.3px).
+ * - 앱 스크롤 호출 0회: 이미 보였거나 어긋남이 허용 오차 안이라 움직이지 않은 것이다. 지킬 범위가 지금 보이는 영역(여백 없이
+ *   max(헤더 아래끝, 보이는 영역 위끝) ~ 보이는 영역 아래끝 + 허용 오차) 안이어야 한다. 범위가 한 화면(옮길 수 있으면 roomMax, 아니면
+ *   지금 한 화면)보다 크면 위끝만 본다.
+ * - 앱 스크롤 호출 1회 이상: 다음 중 하나여야 한다.
+ *   위끝 맞춤: 위끝 차(지킬 범위 위끝 - 한 화면 위끝)가 -1 이상 1 이하(범위가 roomMax보다 크면 -1 이상 2 미만: 보이는 영역은 정수 자리
+ *   floor(위끝 - 8)로 옮기고 1px 이하 어긋남은 고치지 않으며, Chromium은 요청한 자리보다 1px 아래에 맞추기도 한다).
+ *   아래끝 맞춤: 아래끝 차(지킬 범위 아래끝 - 보이는 영역 아래끝)가 일반 경로는 -1 초과 0 이하(문서 스크롤 양을 바깥쪽 정수로 올림),
+ *   옮길 수 있으면 -2 초과 1 이하(ceil 자리로 옮기고 1px 아래에 맞추기도 하며 1px 이하 넘침은 고치지 않음)이면서 위끝 차 -1 이상
+ *   (아래끝을 맞추며 위끝을 잃지 않음).
+ *   끝에 막힘: 문서와 보이는 영역이 모두 끝(맨 아래·맨 위)에 닿아 맞춤 자리까지 못 간 경우. 아래 끝에 막혔으면 위끝이 한 화면 안이고
+ *   아래끝이 한 화면 아래끝보다 1px 넘게 위로 올라오지 않았어야 하며(더 위면 아래끝 맞춤보다 더 내린, 또는 내리려 한 지나친 스크롤),
+ *   맨 위에 막혔으면 아래끝이 한 화면 안이고 위끝이 맞춤 자리보다 1px 넘게 아래로 내려가지 않았어야 한다. 남는 쪽 끝이 맞춤 자리를
+ *   넘지 않았는지 보지 않으면 늘 위끝에 맞추는 지나친 스크롤(문서 끝에서 멈춤)이, 끝이 한 화면 안인지 보지 않으면 한 화면 밖 범위
+ *   (고정 높이 칸 안에 가려진 커서 줄)가 통과한다.
+ * - 범위가 앱이 판단할 때의 한 화면(첫 스크롤 호출 직전 보이는 영역 위끝 V로 (V + 보이는 영역 높이) - (max(헤더 아래끝, V) + 8))보다
+ *   크고 roomMax 이하이면 보이는 영역을 헤더 아래로 옮겨 두 끝을 다 넣어야 하므로, 위끝 맞춤이어도 두 끝이 모두 한 화면 안(위끝 차
+ *   -1 이상, 아래끝 차 허용 오차 이하)이어야 한다. 맨 위에 막힌 경우는 위 예외대로 본다.
+ * - 이미 보였는데 움직임: 첫 스크롤 호출 직전(앱이 판단하던 때)에 레이블·입력 위치(가사 칸은 커서 줄, 한 줄 입력은 칸)·문구가 모두
+ *   그때 보이는 영역(max(헤더 아래끝, V) ~ V + 보이는 영역 높이, 여백 없이) 안에 0.5px 넘게 들어와 있었으면 앱은 아무것도 하지 않아야
+ *   한다(규칙: 이미 보이면 움직이지 않음). 저장 뒤 위치를 첫 호출 직전 scrollY만큼 되돌려 비교한다(보이는 영역을 옮겨도 화면 좌표는
+ *   그대로다. 문구는 제출 처리 중 스크롤 전에 이미 그려져 있다). 그런데 호출이 있으면 정렬 실패다.
  */
 function alignCheck(v, calls) {
-  if (calls.length === 0) return { judged: false, ok: true, text: '앱 스크롤 호출 0회 → 정렬 판정 없음(보임만 판정)' }
-  const V = calls[0].before.vvTop ?? 0
-  const height = v.vv ? v.vv.height : v.viewBottom
-  const room = V + height - (Math.max(v.headerBottom, V) + REVEAL_GAP)
-  // fieldView는 0.1px로 반올림한 값을 돌려주므로 경계에서 0.1px 여유를 둔다
-  const labelFits = v.caret.bottom - v.label.top <= room + 0.1
+  const { movable, roomMax } = v.rule
+  const tol = movable ? 1 : 0
+  const labelFits = v.caret.bottom - v.label.top <= roomMax + 0.1
   const keepTop = labelFits ? v.label.top : v.caret.top
-  const errorFits = v.error !== null && v.error.bottom - keepTop <= room + 0.1
-  const keepBottom = errorFits ? Math.max(v.caret.bottom, v.error.bottom) : v.caret.bottom
+  const errorFits = v.error !== null && v.error.bottom - keepTop <= roomMax + 0.1
+  const errorEnds = errorFits && v.error.bottom > v.caret.bottom
+  const keepBottom = errorEnds ? v.error.bottom : v.caret.bottom
+  // 끝이 커서 줄이면 0.5px(줄 높이가 소수 px이면 1px) 더 허용(위 설명)
+  const caretSlack = caretLineSlack(v)
+  const eTop = labelFits ? 0 : caretSlack
+  const eBottom = errorEnds ? 0 : caretSlack
+  const range = keepBottom - keepTop
   const top = v.viewTop + REVEAL_GAP
   const bottom = v.viewBottom
   const dTop = keepTop - top
   const dBottom = keepBottom - bottom
+  const what = v.tag === 'textarea' ? '커서 줄' : '칸'
+  const rangeText =
+    `${labelFits ? '레이블' : what} 위끝 ${r1(keepTop)}~${errorEnds ? '문구' : what} 아래끝 ${r1(keepBottom)}(${r1(range)}px, ` +
+    `판단 기준 한 화면 ${r1(roomMax)}${movable ? '·보이는 영역을 옮길 수 있음' : ''})`
+  if (calls.length === 0) {
+    const topOnly = range > (movable ? roomMax : bottom - top) + 0.1
+    const ok = keepTop >= v.viewTop - 0.1 - eTop && (topOnly || keepBottom <= bottom + tol + 0.1 + eBottom)
+    return {
+      judged: true,
+      ok,
+      text:
+        `앱 스크롤 호출 0회 → 지킬 범위 ${rangeText}가 보이는 영역 ${r1(v.viewTop)}~${r1(bottom)}${tol ? `(+${tol})` : ''} 안` +
+        `${topOnly ? '(범위가 한 화면보다 커 위끝만 봄)' : ''}=${ok} → 정렬=${ok}`,
+    }
+  }
+  const first = calls[0].before
+  const V = first.vvTop ?? 0
+  const height = v.vv ? v.vv.height : v.viewBottom
+  const roomThen = V + height - (Math.max(v.headerBottom, V) + REVEAL_GAP)
+  const topOnly = range > roomMax + 0.1
+  const midRange = !topOnly && range > roomThen + 0.1
+  const topAligned = dTop >= -1 - eTop && (topOnly ? dTop < 2 + eTop : dTop <= 1 + eTop)
+  const bottomAligned = movable
+    ? dBottom > -2 - eBottom && dBottom <= 1 + eBottom && dTop >= -1 - eTop
+    : dBottom > -1 - eBottom && dBottom <= eBottom
+  const bothIn = dTop >= -1 - eTop && dBottom <= tol + eBottom
   const atTop = v.scrollY <= 0 && (!v.vv || v.vv.top <= 0.5)
   const atEnd = v.scrollY >= v.scrollMax - 1 && (!v.vv || v.vv.top >= v.layoutHeight - v.vv.height - 1)
   // 끝에 막힌 예외에서 남는 쪽 끝이 한 화면 안인지(맞춤 자리 ±1px 여유)
-  const topInView = dTop >= -1 && keepTop <= bottom
-  const bottomInView = dBottom <= 1 && keepBottom >= top
+  const topInView = dTop >= -1 - eTop && keepTop <= bottom
+  const bottomInView = dBottom <= 1 + eBottom && keepBottom >= top
   let how = null
   let note = ''
-  if (Math.abs(dTop) <= 1) how = `위끝 맞춤(차 ${r1(dTop)}px)`
-  else if (Math.abs(dBottom) <= 1) how = `아래끝 맞춤(차 ${r1(dBottom)}px)`
-  else if (atEnd && topInView && dBottom >= -1)
+  if (topAligned && (!midRange || bothIn)) how = `위끝 맞춤(차 ${r1(dTop)}px)`
+  else if (bottomAligned) how = `아래끝 맞춤(차 ${r1(dBottom)}px${movable ? `, 위끝 차 ${r1(dTop)}px` : ''})`
+  else if (atEnd && topInView && dBottom >= -1 - eBottom)
     how =
       `문서·보이는 영역이 아래 끝에 막힘(scrollY ${v.scrollY} = 최대 ${v.scrollMax}), 위끝이 한 화면 안·아래끝이 아직 한 화면 ` +
       `아래끝 아래(위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px)`
-  else if (atTop && bottomInView && dTop <= 1)
+  else if (atTop && bottomInView && dTop <= 1 + eTop)
     how = `문서·보이는 영역이 맨 위에 막힘, 아래끝이 한 화면 안·위끝이 아직 맞춤 자리 위(위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px)`
+  else if (topAligned && midRange) note = '(위끝은 맞지만 두 끝이 다 들어가야 하는 범위인데 아래끝이 한 화면 밖)'
   else if (atEnd)
     note = topInView
       ? `(아래 끝에 막혔지만 아래끝이 한 화면 아래끝보다 ${r1(-dBottom)}px 위 — 아래끝 맞춤보다 더 내리려 한 스크롤)`
@@ -1841,13 +1982,24 @@ function alignCheck(v, calls) {
     note = bottomInView
       ? `(맨 위에 막혔지만 위끝이 맞춤 자리보다 ${r1(dTop)}px 아래 — 위끝 맞춤보다 더 올리려 한 스크롤)`
       : '(맨 위에 막혔지만 아래끝이 한 화면 밖)'
-  const range = `${labelFits ? '레이블' : '커서 줄'} 위끝 ${r1(keepTop)}~${errorFits ? '커서 줄·문구' : '커서 줄'} 아래끝 ${r1(keepBottom)}`
+  // 이미 보였는데 움직임(위 설명). 저장 뒤 화면 좌표를 첫 호출 직전 문서 스크롤 기준으로 되돌린다
+  const shift = v.scrollYRaw - first.scrollY
+  const visTop = Math.max(v.headerBottom, V)
+  const visBottom = V + height
+  const clearly = (s) => s !== null && s.top + shift >= visTop + 0.5 && s.bottom + shift <= visBottom - 0.5
+  const wasShown = clearly(v.label) && clearly(v.caret) && (v.error === null || clearly(v.error))
+  const ok = how !== null && !wasShown
+  const shownText = wasShown
+    ? `; 앱이 판단하던 때(첫 호출 직전 scrollY ${r1(first.scrollY)}·보이는 영역 위끝 ${r1(V)}) 레이블·${what}·문구가 이미 보이는 영역 ` +
+      `${r1(visTop)}~${r1(visBottom)} 안이었는데 스크롤함(이미 보이면 움직이지 않아야 함)`
+    : ''
   return {
     judged: true,
-    ok: how !== null,
+    ok,
     text:
-      `앱 스크롤 호출 ${calls.length}회[${describeScrollCalls(calls)}] → 지킬 범위 ${range}(앱이 판단할 때 한 화면 높이 ${r1(room)}), ` +
-      `한 화면 ${r1(top)}~${r1(bottom)} → ${how ?? `위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px${note}`} → 정렬=${how !== null}`,
+      `앱 스크롤 호출 ${calls.length}회[${describeScrollCalls(calls)}] → 지킬 범위 ${rangeText}, 앱이 판단할 때 한 화면 ${r1(roomThen)}` +
+      `${midRange ? '(범위가 이보다 커 두 끝 모두 들어가야 함)' : ''}, 저장 뒤 한 화면 ${r1(top)}~${r1(bottom)} → ` +
+      `${how ?? `위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px${note}`}${shownText} → 정렬=${ok}`,
   }
 }
 /** CDP로 손가락 확대 배율(page scale)을 정하고 visualViewport 배율이 그 값이 될 때까지 기다린다(조건 대기). 됐으면 true */
@@ -2845,6 +2997,14 @@ async function scenarioP03(origin) {
     ...Object.fromEntries(fieldViewConditions.map((c) => [c.slug, c])),
     '320x568': { slug: '320x568', label: '320x568', viewport: { width: 320, height: 568 }, font: null },
     '390x844': { slug: '390x844', label: '390x844', viewport: { width: 390, height: 844 }, font: null },
+    // 데스크톱(마우스, 터치 없음): z4-zoom-room
+    '1280x800': {
+      slug: '1280x800',
+      label: '데스크톱 1280x800',
+      viewport: { width: 1280, height: 800 },
+      device: { isMobile: false, hasTouch: false },
+      font: null,
+    },
   }
   const BLANK40 = '\n'.repeat(40)
   const NBSP_NEWLINES = 10
@@ -3005,29 +3165,67 @@ async function scenarioP03(origin) {
     },
   ]
 
-  // 1-5. 보이는 영역이 layout viewport와 다르거나 포커스·칸 크기가 보통과 다른 제출(X1-N1·X4-NF1·X4-NF2·X4-NF4). 1-4와 같은 판정에
-  //      사례별 조건을 더한다. 확대는 CDP Emulation.setPageScaleFactor(손가락 확대와 같은 page scale)로, 보이는 영역은 visualViewport
-  //      (위끝 offsetTop·높이 height)로 잰다. 보이는 영역 밖으로 나간 고정 헤더는 한 화면 위끝 계산에서 빠진다(fieldView viewTop).
+  // 1-5. 보이는 영역이 layout viewport와 다르거나 포커스·칸 크기·글자 크기가 보통과 다른 제출(X1-N1·X4-NF1·X4-NF2·X4-NF4·Y1·Y2·Y3).
+  //      1-4와 같은 판정에 사례별 조건을 더한다. 확대는 CDP Emulation.setPageScaleFactor(손가락 확대와 같은 page scale)로, 보이는 영역은
+  //      visualViewport(위끝 offsetTop·왼끝 offsetLeft·높이 height)로 잰다. 보이는 영역 밖으로 나간 고정 헤더는 한 화면 위끝 계산에서
+  //      빠진다(fieldView viewTop). '포커스 유지 흉내'는 칸에 focus({ preventScroll: true })로 포커스를 둔 채 '저장' 버튼 요소의 click()을
+  //      부르는 것이다(버튼을 눌러도 포커스가 버튼으로 옮겨 가지 않는 브라우저의 근사, clickSaveKeepingFocus). 실제 손가락·마우스 입력이 아니다.
   //      - z1-zoom: 390x844 확대 2배, 빈 가사(문서 스크롤 범위 0). 제목 칸에서 Enter, 또는 보이는 영역을 오른쪽으로 옮겨(마우스 휠)
   //        '저장'을 탭(CDP 터치 좌표는 보이는 영역 왼쪽 위 기준 CSS px). 문서가 움직일 수 없어 앱이 보이는 영역 자체를 옮겨야
   //        레이블·커서 줄·문구가 보인다(문구는 칸 아래라 제출 전에는 보이는 영역 밖)
-  //      - z2-zoom-keep: 390x844 확대 2배, 빈 줄 40개·커서 맨 끝, 폼 맨 위, 포커스 유지 흉내(가사 칸에 focus({ preventScroll: true })를
-  //        둔 채 '저장' 버튼 요소의 click()). 문서를 끝까지 내려도 커서 줄이 보이는 영역 아래라 보이는 영역도 옮겨야 한다. 같은 흉내로
-  //        다시 저장하면 scrollY·보이는 영역이 그대로여야 한다(이동 0)
+  //      - z2-zoom-keep: 390x844 확대 2배, 빈 줄 40개·커서 맨 끝, 폼 맨 위, 포커스 유지 흉내. 문서를 끝까지 내려도 커서 줄이 보이는
+  //        영역 아래라 보이는 영역도 옮겨야 한다
+  //      - z3-zoom-top(Y3): 390x844·320x568 확대 2배, 빈 줄 40개·커서 3(4번째 줄), 폼 맨 위에서 마우스 휠(아래로 450)로 보이는 영역(남는
+  //        몫은 문서)을 내려 레이블을 보이는 영역 위로 내보낸 뒤 포커스 유지 흉내. 레이블~커서 줄이 판단 기준 한 화면에 들어가므로 앱은
+  //        문서와 보이는 영역을 위로 옮겨 레이블 위끝을 한 화면 위끝에 맞춰야 한다. 레이블이 보이는 영역 밖이라 '이미 보임'(움직이지
+  //        않음)에 걸리지 않는다. 390x844는 보이는 영역 단계에서 위끝을 커서 줄로 잡는 구현(Y14)과 보이는 영역 위끝을 헤더 아래끝으로만
+  //        잡는 구현(Y20)이, 320x568은 Y20이 레이블을 가린 채 남긴다
+  //      - z4-zoom-room(Y1): 390x844 확대 2.2배·데스크톱 1280x800(마우스, 터치 없음) 확대 2배, 제목만 쓰고 빈 가사, 폼 맨 위(헤더가
+  //        보임), 포커스 유지 흉내. 레이블~문구가 지금 한 화면(헤더 아래)보다 크고 판단 기준 한 화면(보이는 영역을 헤더 아래로 옮겼을 때)
+  //        이하라 첫 저장에 레이블·커서 줄·문구가 다 보여야 한다. 지금 한 화면으로 판단하면 문구를 버린다
+  //      - z5-zoom-resave(Y1): 가로 568x320 확대 2배, 가사 = 줄바꿈 3개·커서 3(4번째 줄), 폼 맨 위, 포커스 유지 흉내. 레이블~커서 줄이
+  //        지금 한 화면보다 크고 판단 기준 한 화면 이하라 첫 저장에 레이블·커서 줄이 보여야 한다(지금 한 화면으로 판단하면 레이블을 버리고,
+  //        다시 저장하면 큰 한 화면으로 다시 판단해 또 움직였다)
+  //      - z6-zoom-tiny(Y1): 가로 568x320 확대 4배. lyrics: 빈 가사·포커스 유지 흉내 → 레이블·커서 줄이 보여야 한다. title: 제목은 비우고
+  //        가사만 쓴 채 제목 칸에서 Enter → 제목 칸 전체가 보여야 한다(칸 높이가 지금 한 화면보다 크고 판단 기준 한 화면 이하)
+  //      - z7-zoom-pan-x(Y1·Y3): 390x844 확대 2배, 빈 가사, 마우스 휠로 보이는 영역을 오른쪽·아래로 옮겨 둔 채 포커스 유지 흉내. 앱이
+  //        보이는 영역을 세로로 옮길 때 가로 위치(offsetLeft)는 그대로여야 한다(표지의 가로 자리를 offsetLeft 없이 잡는 구현 Y10은 보이는
+  //        영역을 왼쪽으로 끌어간다)
+  //      - z8-zoom-still(Y1 FU0997): 가로 568x320 확대 3배, 제목 비움·가사 2줄, 보이는 영역을 오른쪽으로 옮겨 '저장' 탭. 앱이 제목 칸에
+  //        포커스를 주면 브라우저 포커스 스크롤만으로 레이블·칸·문구가 다 보인다(전제: 앱이 판단하던 때 셋 다 보이는 영역 안. 저장 뒤 위치를
+  //        첫 앱 스크롤 호출 직전 scrollY로 되돌려 본다). 그때 앱은 스크롤을 부르지 않아야 하고(0회) 문구가 잘리지 않아야 한다. 여백을
+  //        맞추려고 움직이면 문구 아래가 잘렸다
   //      - f1-nofs-keep: 568x320, field-sizing 미지원 흉내(폼의 가사 칸에만 field-sizing: fixed·height 12rem을 넣어 칸 높이를 고정하고
   //        칸 안에서 스크롤되게 함. 이 스크립트·앱이 body에 붙이는 복제 칸에는 걸리지 않는다), 빈 줄 40개·커서 맨 끝, 칸 안 스크롤 맨 위·
   //        폼 맨 위, 포커스 유지 흉내. 커서 줄이 칸 안에서도 보이고(칸 안 스크롤) 화면에도 보여야 하며 레이블·문구는 규칙대로
   //      - f2-ff: 390x844, 빈 줄 60개 + 폼 피드(U+000C) 한 줄 + 빈 줄 60개, 커서는 폼 피드 바로 뒤, 커서 줄을 보이는 영역 아래끝 40px
   //        밖에 두고 포커스 유지 흉내. 커서 앞 글자만 넣은 복제 칸은 폼 피드 줄을 높이 0으로 재 커서 줄을 1줄 위로 잡는다(전제로 확인).
   //        이 스크립트의 커서 줄은 줄바꿈을 붙인 복제 칸(줄 상자)과 거울 글자 상자 두 방법으로 재며 둘이 어긋나면 미검증이다
+  //      - f3-ff-nbsp(Y2): 가로 568x320, (NBSP 150개 + 줄바꿈) 3번 + 폼 피드 + 빈 줄 60개, 커서는 폼 피드 바로 뒤, 커서 줄을 보이는 영역
+  //        아래끝 40px 밖에 두고 포커스 유지 흉내. NBSP 줄이 칸 폭에서 접혀, 줄바꿈 수로 어림한 아래 한계((줄바꿈 수 + 1) × 줄 높이)가 1줄
+  //        짧게 잰 커서 줄보다도 위다. 그래서 f2와 달리 그 어림이 1줄 짧은 측정을 가려 주지 못한다(전제로 확인)
+  //      - f4-frac-lh(Y2): 390x844, 브라우저 글자 크기 설정 흉내(page.addStyleTag로 html{font-size:110%}를 넣어 글자 17.6px. 실제 설정
+  //        메뉴를 쓴 것이 아니다), 빈 줄 2300개·커서 2000(2001번째 줄), 커서 줄을 헤더 아래끝 200px 위(화면 밖)에 두고 포커스 유지 흉내.
+  //        앱이 위로 옮겨 커서 줄 위끝이 헤더 아래 8px에 와야 한다. 복제 칸에 계산 줄 높이(px)를 그대로 주거나 줄바꿈 수 × 줄 높이를 아래
+  //        한계로 쓰면 소수 줄 높이가 2000줄 동안 쌓여 커서 줄을 수십 px 아래로 잡는다(전제로 그 차이를 확인)
+  //      '다시 저장 이동 0'(z1·z2·z3~z8·f3·f4): 첫 저장을 잰 뒤 같은 상태에서 '저장' 버튼 요소의 click()을 한 번 더 부른다(포커스 유지
+  //      흉내). 앱 스크롤 호출 0회이고 scrollY·보이는 영역 위끝이 그대로여야 한다(보이는 영역 왼끝의 흔들림은 보지 않는다).
   //      전제가 다르면(확대가 걸리지 않음, 탭이 '저장'에 닿을 자리가 아님, 포커스가 칸에 없음, 칸 높이가 고정되지 않음 등) 미검증이다.
-  //      '가' 입력은 하지 않는다(z2는 다시 저장을 보고, 확대·고정 칸에서의 입력 뒤 위치는 이 사례들이 보는 것이 아니다)
+  //      '가' 입력은 f3·f4만 이어서 한다(빈 줄·NBSP 줄은 화면에 보이는 것이 없어, 입력한 글자로 커서 줄 자리를 스크린샷에 남기고 입력 뒤
+  //      커서 줄이 보이는지도 본다). 나머지는 하지 않는다(다시 저장을 보고, 확대·고정 칸에서의 입력 뒤 위치는 이 사례들이 보는 것이 아니다)
   const NOFS_CSS = 'form textarea{field-sizing:fixed!important;height:12rem!important}'
   const FF_TEXT = `${'\n'.repeat(60)}\f${'\n'.repeat(60)}`
   const FF_AT = 61
-  /** 가사 칸에 포커스를 두되 브라우저가 스크롤하지 않게 하고(preventScroll) 커서를 at에 둔다 */
-  const keepFocusAt = (page, at, boxTop = false) =>
-    field(page, 'lyrics').evaluate(
+  // f3: (NBSP 150개 + 줄바꿈) × 3 + 폼 피드 + 빈 줄 60개. 커서는 폼 피드 바로 뒤
+  const FF_NBSP_TEXT = `${`${' '.repeat(150)}\n`.repeat(3)}\f${'\n'.repeat(60)}`
+  const FF_NBSP_AT = 454
+  // f4: 빈 줄 2300개·커서 2000, 브라우저 글자 크기 110% 흉내(html 글자 17.6px)
+  const FRAC_TEXT = '\n'.repeat(2300)
+  const FRAC_AT = 2000
+  const FONT_110_CSS = 'html{font-size:110%}'
+  /** 칸(key)에 포커스를 두되 브라우저가 스크롤하지 않게 하고(preventScroll) 커서를 at에 둔다. boxTop이면 칸 안 스크롤을 맨 위로 */
+  const keepFocusAt = (page, at, boxTop = false, key = 'lyrics') =>
+    field(page, key).evaluate(
       (el, [n, top]) => {
         el.focus({ preventScroll: true })
         el.setSelectionRange(n, n)
@@ -3035,24 +3233,142 @@ async function scenarioP03(origin) {
       },
       [at, boxTop],
     )
-  const zoomEmpty = (v0) => {
+  /** 가사를 값 설정자와 input 이벤트로 넣는다(폼 피드처럼 키 입력으로 넣기 어려운 글자, 긴 값). React가 바뀐 값으로 받는다 */
+  const setLyrics = (page, text) =>
+    field(page, 'lyrics').evaluate((el, value) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, value)
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    }, text)
+  /**
+   * 마우스 휠로 보이는 영역을 옮긴다(확대 상태에서는 보이는 영역이 먼저 움직이고 남는 몫이 문서 스크롤로 간다). 무엇이든 움직일 때까지
+   * 조건 대기한 뒤 멈춤을 기다린다. 휠을 굴리는 자리 (100, 300)은 보이는 영역 기준 좌표다
+   */
+  const wheelPan = async (page, dx, dy) => {
+    const at = await page.evaluate(() => [window.scrollY, window.visualViewport.offsetTop, window.visualViewport.offsetLeft])
+    await page.mouse.move(100, 300)
+    await page.mouse.wheel(dx, dy)
+    await page
+      .waitForFunction((b) => window.scrollY !== b[0] || window.visualViewport.offsetTop !== b[1] || window.visualViewport.offsetLeft !== b[2], at, {
+        timeout: LIST_WAIT_MS,
+      })
+      .catch(() => {})
+    await waitViewSettled(page)
+  }
+  /**
+   * 확대한 뒤 보이는 영역을 오른쪽으로 dx만큼(휠 dx는 보이는 영역 이동량과 같은 CSS px였다) 옮겨 헤더 오른쪽 '저장'이 보이게 하고 탭할
+   * 좌표를 env에 둔다(z1-zoom tap·z8). 확대하면 보이는 영역이 화면 왼쪽 위만 보여 '저장'이 밖에 있다. 문서는 가로로 스크롤되지 않으므로
+   * 보이는 영역만 옮겨진다. 기본 400은 오른쪽 끝까지다. 오른쪽 끝 자리가 소수(가로 568 확대 3배: 568 - 568/3 = 378.67)이면 Chromium이
+   * visualViewport.offsetLeft를 378.67과 378로 프레임마다 번갈아 알려(실측) 멈춤 대기가 끝나지 않으므로 z8은 끝 앞으로 옮긴다
+   */
+  const panToSave = async (page, env, dx = 400) => {
+    await wheelPan(page, dx, 0)
+    const st = await page.evaluate((name) => {
+      const target = Array.from(document.querySelectorAll('header button')).find((b) => b.textContent.replace(/\s+/g, ' ').trim() === name)
+      const r = target.getBoundingClientRect()
+      const v = window.visualViewport
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vl: v.offsetLeft, vt: v.offsetTop, vw: v.width, vh: v.height }
+    }, T.save)
+    env.ready = st.left >= st.vl - 0.5 && st.right <= st.vl + st.vw + 0.5 && st.top >= st.vt - 0.5 && st.bottom <= st.vt + st.vh + 0.5
+    env.readyText = `'${T.save}' x ${r1(st.left)}~${r1(st.right)}가 보이는 영역 왼끝 ${r1(st.vl)}~${r1(st.vl + st.vw)} 안 ${env.ready}`
+    // CDP 터치 좌표는 보이는 영역 왼쪽 위 기준 CSS px다(화면 좌표 - 보이는 영역 위치, 배율은 곱하지 않음)
+    env.tapPoint = { x: Math.round((st.left + st.right) / 2 - st.vl), y: Math.round((st.top + st.bottom) / 2 - st.vt) }
+  }
+  const spanText = (s) => (s ? `${r1(s.top)}~${r1(s.bottom)}` : '없음')
+  const zoomed = (v0, env) => v0.vv !== null && Math.abs(v0.vv.scale - env.zoom) < 0.01
+  const zoomState = (v0, env) =>
+    `확대 ${r1(v0.vv?.scale)}배(요청 ${env.zoom}배)·보이는 영역 위끝 ${r1(v0.vv?.top)}·왼끝 ${r1(v0.vv?.left)}~아래끝 ${v0.viewBottom}`
+  /**
+   * 저장 뒤 잰 위치(v)를 앱이 판단하던 때(첫 앱 스크롤 호출 직전. 호출이 없으면 저장 뒤 그대로)의 화면 좌표로 되돌리고 그때 보이는
+   * 영역(여백 없이 max(헤더 아래끝, 보이는 영역 위끝) ~ 보이는 영역 아래끝)을 함께 준다. 보이는 영역을 옮겨도 화면 좌표는 그대로라
+   * 문서 스크롤 차만 되돌린다. 문구는 제출 처리 중 스크롤 전에 이미 그려져 있다
+   */
+  const handlerView = (v, calls) => {
+    const first = calls.length > 0 ? calls[0].before : null
+    const shift = first ? v.scrollYRaw - first.scrollY : 0
+    const V = first ? (first.vvTop ?? 0) : (v.vv?.top ?? 0)
+    const move = (s) => (s ? { top: s.top + shift, bottom: s.bottom + shift } : null)
+    return { label: move(v.label), caret: move(v.caret), error: move(v.error), top: Math.max(v.headerBottom, V), bottom: V + (v.vv ? v.vv.height : v.viewBottom) }
+  }
+  const zoomEmpty = (v0, env) => {
     const below = v0.control.bottom > v0.viewBottom + 0.5
     return {
-      ok: v0.vv !== null && Math.abs(v0.vv.scale - 2) < 0.01 && v0.scrollMax <= 0 && v0.value === '' && below,
+      ok: zoomed(v0, env) && v0.scrollMax <= 0 && v0.value === '' && below,
       text:
-        `확대 ${r1(v0.vv?.scale)}배·보이는 영역 위끝 ${r1(v0.vv?.top)}·왼끝 ${r1(v0.vv?.left)}~아래끝 ${v0.viewBottom}, 문서 스크롤 범위 ${v0.scrollMax}, ` +
+        `${zoomState(v0, env)}, 문서 스크롤 범위 ${v0.scrollMax}, ` +
         `${fieldPartText(v0, 'label')}, 가사 칸 ${r1(v0.control.top)}~${r1(v0.control.bottom)}(칸 아래 문구 자리가 보이는 영역 밖 ${below})`,
     }
   }
-  const zoomBeyondDoc = (v0) => {
+  const zoomBeyondDoc = (v0, env) => {
     // 문서를 끝까지 내렸을 때의 커서 줄 아래끝. 이것도 보이는 영역 아래면 문서 스크롤만으로는 보일 수 없다
     const reach = v0.caret.bottom - v0.scrollMax
     const beyond = reach > v0.viewBottom + 0.5
     return {
-      ok: v0.vv !== null && Math.abs(v0.vv.scale - 2) < 0.01 && v0.scrollY === 0 && v0.vv.top <= 0.5 && v0.caretCollapsed && v0.caretPos === BLANK40.length && beyond,
+      ok: zoomed(v0, env) && v0.scrollY === 0 && v0.vv.top <= 0.5 && v0.caretCollapsed && v0.caretPos === BLANK40.length && beyond,
       text:
         `확대 ${r1(v0.vv?.scale)}배, scrollY ${v0.scrollY}·보이는 영역 위끝 ${r1(v0.vv?.top)}~아래끝 ${v0.viewBottom}, 커서 위치 ${v0.caretPos}, ` +
         `${fieldPartText(v0, 'caret')}, 문서 스크롤 범위 ${v0.scrollMax} → 문서를 끝까지 내려도 커서 줄 아래끝 ${r1(reach)} > 보이는 영역 아래끝 ${beyond}`,
+    }
+  }
+  // z3: 레이블이 보이는 영역 위로 다 나갔고(보이는 영역 위끝이 헤더 아래로 옮겨진 확대 상태) 레이블~커서 줄은 판단 기준 한 화면에 든다
+  const zoomTop = (v0, env) => {
+    const above = v0.label.bottom <= v0.viewTop + 0.5
+    return {
+      ok: zoomed(v0, env) && v0.caretCollapsed && v0.caretPos === 3 && above && v0.rule.labelFits,
+      text:
+        `${zoomState(v0, env)}(휠로 내림, scrollY ${v0.scrollY}), 커서 위치 ${v0.caretPos}, 레이블 ${spanText(v0.label)}(보이는 영역 위끝 ` +
+        `${v0.viewTop} 위로 다 나감 ${above}), ${fieldPartText(v0, 'caret')}, 레이블~커서 줄 ${v0.rule.labelSpan} ≤ 판단 기준 한 화면 ` +
+        `${v0.rule.roomMax} ${v0.rule.labelFits}`,
+    }
+  }
+  // z4·z5·z6 lyrics: 폼 맨 위(헤더가 보임)에서 레이블 위끝~to 아래끝이 지금 한 화면보다 크고 판단 기준 한 화면 이하. 문구는 제출 뒤에
+  // 생기므로 거리(스크롤과 무관)는 저장 뒤 값으로 잰다
+  const roomBand = (to, value, at) => (v0, env, v) => {
+    const end = to === 'error' ? (v.error?.bottom ?? null) : v.caret.bottom
+    const span = end === null ? null : end - v.label.top
+    const top = v0.scrollY === 0 && v0.vv !== null && v0.vv.top <= 0.5
+    const band = span !== null && span > v0.rule.room + 0.1 && span <= v0.rule.roomMax - 0.1
+    return {
+      ok: zoomed(v0, env) && top && band && v0.value === value && v0.caretCollapsed && v0.caretPos === at,
+      text:
+        `${zoomState(v0, env)}, scrollY ${v0.scrollY}(폼 맨 위·헤더 아래끝 ${v0.headerBottom}), 가사 ${JSON.stringify(v0.value)}·커서 ${v0.caretPos}, ` +
+        `레이블 위끝~${to === 'error' ? '문구' : '커서 줄'} 아래끝 ${r1(span)}px: 지금 한 화면 ${v0.rule.room} < 이것 ≤ 판단 기준 한 화면 ${v0.rule.roomMax} ${band}`,
+    }
+  }
+  // z6 title: 제목 칸 높이가 지금 한 화면보다 크고 판단 기준 한 화면 이하, 칸이 보이는 영역 아래로 나가 있음
+  const titleBand = (v0, env) => {
+    const height = v0.control.bottom - v0.control.top
+    const band = height > v0.rule.room + 0.1 && height <= v0.rule.roomMax - 0.1
+    const hidden = v0.control.bottom > v0.viewBottom + 0.5
+    return {
+      ok: zoomed(v0, env) && v0.scrollY === 0 && v0.vv.top <= 0.5 && v0.value === '' && hidden && band,
+      text:
+        `${zoomState(v0, env)}, scrollY ${v0.scrollY}, 제목 ${JSON.stringify(v0.value)}, 제목 칸 ${spanText(v0.control)}(${r1(height)}px, ` +
+        `보이는 영역 아래로 나감 ${hidden}): 지금 한 화면 ${v0.rule.room} < 칸 높이 ≤ 판단 기준 한 화면 ${v0.rule.roomMax} ${band}(레이블~칸 ${v0.rule.labelSpan})`,
+    }
+  }
+  // z7: 보이는 영역이 오른쪽·아래로 옮겨져 있고 문서는 스크롤할 수 없으며, 앱이 판단하던 때 문구 자리가 보이는 영역 밖(앱이 보이는
+  // 영역을 세로로 옮겨야 함)
+  const pannedX = (v0, env, v, calls) => {
+    const hv = handlerView(v, calls)
+    const moved = v0.vv !== null && v0.vv.left >= 1 && v0.vv.top >= 1
+    const hidden = hv.error !== null && hv.error.bottom > hv.bottom + 0.5
+    return {
+      ok: zoomed(v0, env) && v0.scrollMax <= 0 && v0.value === '' && moved && hidden,
+      text:
+        `${zoomState(v0, env)}(휠로 오른쪽·아래로 옮김 ${moved}), 문서 스크롤 범위 ${v0.scrollMax}, 앱이 판단하던 때 보이는 영역 ` +
+        `${r1(hv.top)}~${r1(hv.bottom)}·문구 자리 ${spanText(hv.error)}(보이는 영역 밖 ${hidden})`,
+    }
+  }
+  // z8: 앱이 판단하던 때(브라우저 포커스 스크롤 뒤) 레이블·칸·문구가 모두 보이는 영역 안에 0.5px 넘게 들어와 있음
+  const alreadyShown = (v0, env, v, calls) => {
+    const hv = handlerView(v, calls)
+    const inside = (s) => s !== null && s.top >= hv.top + 0.5 && s.bottom <= hv.bottom - 0.5
+    const all = inside(hv.label) && inside(hv.caret) && inside(hv.error)
+    return {
+      ok: zoomed(v0, env) && v0.value === '' && all,
+      text:
+        `${zoomState(v0, env)}, 제목 ${JSON.stringify(v0.value)}, 앱이 판단하던 때(브라우저 포커스 스크롤 뒤·첫 앱 스크롤 호출 직전) 보이는 영역 ` +
+        `${r1(hv.top)}~${r1(hv.bottom)}: 레이블 ${spanText(hv.label)}·칸 ${spanText(hv.caret)}·문구 ${spanText(hv.error)} → 셋 다 안 ${all}`,
     }
   }
   const hiddenInBox = (v0) => {
@@ -3077,6 +3393,33 @@ async function scenarioP03(origin) {
         `${r1(v0.naiveCaret?.top)}~${r1(v0.naiveCaret?.bottom)}(${r1(short)}px 위, 줄 높이 ${v0.lineHeight}), 보이는 영역 아래끝 ${v0.viewBottom} → 커서 줄이 보이는 영역 밖 ${below}`,
     }
   }
+  // f3: f2의 전제에 더해, 줄바꿈 수로 어림한 아래 한계((줄바꿈 수 + 1) × 줄 높이)가 1줄 짧게 잰 값(실제 내용 높이 - 줄 높이) 이하라
+  // 그 어림으로는 짧은 측정이 가려지지 않는다(NBSP 줄이 접혀 줄바꿈 수보다 줄이 많음)
+  const formFeedNbsp = (v0) => {
+    const ff = v0.value[FF_NBSP_AT - 1] === '\f' && v0.value[FF_NBSP_AT] === '\n'
+    const short = v0.naiveCaret ? v0.caret.bottom - v0.naiveCaret.bottom : null
+    const noRescue = v0.lineCountDepth !== null && v0.lineCountDepth <= v0.caretDepth - v0.lineHeight + 0.5
+    const below = v0.caret.top >= v0.viewBottom - 0.5
+    return {
+      ok: ff && v0.caretCollapsed && v0.caretPos === FF_NBSP_AT && short !== null && Math.abs(short - v0.lineHeight) < 1 && noRescue && below,
+      text:
+        `커서 위치 ${v0.caretPos}(바로 앞 글자 U+000C·뒤 글자 줄바꿈 ${ff})·${v0.caretLine}번째 줄, ${fieldPartText(v0, 'caret')}, 커서 앞 글자만 넣은 ` +
+        `복제 칸으로 재면 ${r1(short)}px 위(줄 높이 ${v0.lineHeight}), 커서 줄까지 내용 높이 ${v0.caretDepth} · 줄바꿈 수 어림 ${v0.lineCountDepth}` +
+        `(어림이 1줄 짧은 측정을 가리지 못함 ${noRescue}), 보이는 영역 아래끝 ${v0.viewBottom} → 커서 줄이 보이는 영역 밖 ${below}`,
+    }
+  }
+  // f4: 글자 17.6px(110%)이 걸렸고 커서 줄이 보이는 영역 위로 나갔으며, px 줄 높이 측정과 줄바꿈 수 어림이 각각 10px 넘게 아래로 잰다
+  const fracLine = (v0) => {
+    const above = v0.caret.bottom <= v0.viewTop + 0.5
+    const countShift = v0.lineCountDepth - v0.caretDepth
+    return {
+      ok: v0.rootFontSize === 17.6 && v0.caretCollapsed && v0.caretPos === FRAC_AT && above && v0.lineHeightPxShift >= 10 && countShift >= 10,
+      text:
+        `html 글자 ${v0.rootFontSize}px·가사 줄 높이 ${v0.lineHeight}px, 커서 위치 ${v0.caretPos}(${v0.caretLine}번째 줄), ${fieldPartText(v0, 'caret')}, ` +
+        `보이는 영역 위끝 ${v0.viewTop}(커서 줄이 위로 나감 ${above}), 계산 줄 높이(px)를 그대로 옮겨 재면 ${v0.lineHeightPxShift}px 아래·` +
+        `줄바꿈 수 × 줄 높이로 어림하면 ${r1(countShift)}px 아래`,
+    }
+  }
   const inBox = (v, v0) => {
     const ok = v.inner !== null && v.caret.top >= v.inner.top - 0.5 && v.caret.bottom <= v.inner.bottom + 0.5
     return {
@@ -3084,19 +3427,52 @@ async function scenarioP03(origin) {
       text: `칸 안 스크롤 ${v0.boxScrollTop}→${v.boxScrollTop}(최대 ${v.boxScrollMax}), 칸 안 보이는 부분 ${r1(v.inner?.top)}~${r1(v.inner?.bottom)} → 커서 줄 칸 안에 보임=${ok}`,
     }
   }
-  /** z2: 같은 흉내로 다시 저장해 scrollY·보이는 영역이 그대로인지(이동 0) 본다. 제출 처리는 click() 안에서 동기로 끝난다 */
-  const resaveStill = async (page, env, v) => {
+  // z7: 보이는 영역의 가로 위치가 그대로
+  const leftKept = (v, v0) => {
+    const ok = v.vv !== null && v0.vv !== null && Math.abs(v.vv.left - v0.vv.left) < 0.5
+    return { ok, text: `보이는 영역 왼끝 ${r1(v0.vv?.left)}→${r1(v.vv?.left)}(위끝 ${r1(v0.vv?.top)}→${r1(v.vv?.top)}) → 가로 위치 그대로=${ok}` }
+  }
+  // z8: 앱 스크롤 호출 0회이고 레이블·칸·문구가 다 보임(문구가 잘리지 않음)
+  const stillShown = (v, v0, calls) => {
+    const all = ['label', 'caret', 'error'].every((part) => fieldPartVisible(v, part))
+    const ok = calls.length === 0 && all
+    return {
+      ok,
+      text: `앱 스크롤 호출 ${calls.length}회(0이어야 함), 문구 ${spanText(v.error)}·보이는 영역 아래끝 ${v.viewBottom}(문구 잘리지 않음 ${fieldPartVisible(v, 'error')}) → 움직이지 않고 다 보임=${ok}`,
+    }
+  }
+  // f4: 커서 줄 위끝이 헤더 아래 8px(±1px에 커서 줄 측정 폭 caretLineSlack을 더함. 줄 높이 28.6px라 ±2px). px 줄 높이로 잰
+  // 앱(약 31px 아래)·줄바꿈 수 어림(약 44px 아래)과는 크게 다르다
+  const caretAtGap = (v) => {
+    const d = v.caret.top - (v.viewTop + REVEAL_GAP)
+    const limit = 1 + caretLineSlack(v)
+    const ok = d >= -limit && d <= limit
+    return {
+      ok,
+      text: `커서 줄 위끝 ${r1(v.caret.top)} ↔ 헤더 아래끝 ${v.viewTop} + ${REVEAL_GAP}(차 ${r1(d)}px, 허용 ±${limit}) → 헤더 아래 8px에 옴=${ok}`,
+    }
+  }
+  /**
+   * '다시 저장 이동 0': 같은 상태에서 '저장' 버튼 요소의 click()을 한 번 더 부른다(포커스 유지 흉내. 제출 처리는 click() 안에서 동기로
+   * 끝난다). 앱 스크롤 호출 0회이고 scrollY·보이는 영역 위끝이 그대로여야 한다. 보이는 영역 왼끝은 보지 않는다(가로 흔들림). 앱은 같은
+   * 상태에서 다시 판단해도 같은 결론(이미 맞춤 → 움직이지 않음)을 내야 한다. 기록 장치가 없으면 measured false
+   */
+  const resaveMove = async (page, key, message, v) => {
     await resetScrollCalls(page)
     const clicked = await clickSaveKeepingFocus(page)
     const still = await waitViewSettled(page)
-    const v2 = await fieldView(page, 'lyrics', T.lyricsError)
-    const calls = (await readScrollCalls(page)) ?? []
-    const same = v2.scrollY === v.scrollY && Math.abs(v2.vv.top - v.vv.top) < 0.5 && Math.abs(v2.vv.left - v.vv.left) < 0.5
+    const v2 = await fieldView(page, key, message)
+    const calls = await readScrollCalls(page)
+    const same = v2.scrollY === v.scrollY && Math.abs((v2.vv?.top ?? 0) - (v.vv?.top ?? 0)) < 0.5
+    const ok = clicked && still && calls !== null && calls.length === 0 && same && v2.focused && v2.invalid
     return {
-      ok: clicked && still && same && v2.focused && v2.invalid && fieldPartVisible(v2, 'caret') && fieldPartVisible(v2, 'error'),
+      ok,
+      measured: calls !== null,
       text:
-        `같은 흉내로 다시 저장 → 앱 스크롤 호출 ${calls.length}회, scrollY ${v.scrollY}→${v2.scrollY}, 보이는 영역 위끝 ${r1(v.vv.top)}→${r1(v2.vv.top)}·왼끝 ` +
-        `${r1(v.vv.left)}→${r1(v2.vv.left)} → 이동 0=${same}, ${fieldPartText(v2, 'caret')}, ${fieldPartText(v2, 'error')}${still ? '' : ' [스크롤이 멈추지 않음]'}`,
+        `다시 저장(같은 상태에서 '${T.save}' 버튼 요소의 click() 한 번 더, 포커스 유지 흉내) → 앱 스크롤 호출 ` +
+        `${calls === null ? '기록 없음' : `${calls.length}회`}${calls !== null && calls.length > 0 ? `[${describeScrollCalls(calls)}]` : ''}, ` +
+        `scrollY ${v.scrollY}→${v2.scrollY}, 보이는 영역 위끝 ${r1(v.vv?.top)}→${r1(v2.vv?.top)}(왼끝 ${r1(v.vv?.left)}→${r1(v2.vv?.left)}은 보지 않음), ` +
+        `포커스 ${v2.focused}·오류 표시 ${v2.invalid} → 다시 저장 이동 0=${ok}${still ? '' : ' [스크롤이 멈추지 않음]'}`,
     }
   }
   const viewScenarios = [
@@ -3109,6 +3485,7 @@ async function scenarioP03(origin) {
       submit: 'enter',
       typed: false,
       shot: 'saved',
+      resave: true,
       needs: () => ['label', 'caret', 'error'],
       pre: zoomEmpty,
       async prepare(page) {
@@ -3126,30 +3503,14 @@ async function scenarioP03(origin) {
       submit: 'zoomTap',
       typed: false,
       shot: 'saved',
+      resave: true,
       needs: () => ['label', 'caret', 'error'],
       pre: zoomEmpty,
       async prepare(page) {
         await field(page, 'title').fill('제목')
         await page.evaluate(() => window.scrollTo(0, 0))
       },
-      async afterZoom(page, env) {
-        // 확대하면 보이는 영역이 화면 왼쪽 위만 보여 헤더 오른쪽의 '저장'이 밖에 있다. 마우스 휠로 보이는 영역만 오른쪽으로 옮긴다
-        // (문서는 가로로 스크롤되지 않는다). 옮겨질 때까지 조건 대기한 뒤 멈춤을 기다린다
-        await page.mouse.move(100, 300)
-        await page.mouse.wheel(400, 0)
-        await page.waitForFunction(() => window.visualViewport.offsetLeft > 0, null, { timeout: LIST_WAIT_MS }).catch(() => {})
-        await waitViewSettled(page)
-        const st = await page.evaluate((name) => {
-          const target = Array.from(document.querySelectorAll('header button')).find((b) => b.textContent.replace(/\s+/g, ' ').trim() === name)
-          const r = target.getBoundingClientRect()
-          const v = window.visualViewport
-          return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, vl: v.offsetLeft, vt: v.offsetTop, vw: v.width, vh: v.height }
-        }, T.save)
-        env.ready = st.left >= st.vl - 0.5 && st.right <= st.vl + st.vw + 0.5 && st.top >= st.vt - 0.5 && st.bottom <= st.vt + st.vh + 0.5
-        env.readyText = `'${T.save}' x ${r1(st.left)}~${r1(st.right)}가 보이는 영역 왼끝 ${r1(st.vl)}~${r1(st.vl + st.vw)} 안 ${env.ready}`
-        // CDP 터치 좌표는 보이는 영역 왼쪽 위 기준 CSS px다(화면 좌표 - 보이는 영역 위치, 배율은 곱하지 않음)
-        env.tapPoint = { x: Math.round((st.left + st.right) / 2 - st.vl), y: Math.round((st.top + st.bottom) / 2 - st.vt) }
-      },
+      afterZoom: panToSave,
     },
     {
       key: 'z2-zoom-keep',
@@ -3159,14 +3520,146 @@ async function scenarioP03(origin) {
       submit: 'keep',
       typed: false,
       shot: 'saved',
+      resave: true,
       needs: () => ['caret', 'error'],
       pre: zoomBeyondDoc,
-      after: resaveStill,
       async prepare(page) {
         await fillBlank40(page)
         await keepFocusAt(page, BLANK40.length)
         await page.evaluate(() => window.scrollTo(0, 0))
       },
+    },
+    {
+      key: 'z3-zoom-top',
+      label: '확대 2배, 빈 줄 40개·커서 3, 폼 맨 위에서 휠로 보이는 영역을 내려 레이블을 보이는 영역 위로 내보냄, 포커스 유지 흉내',
+      conds: ['390x844', '320x568'],
+      zoom: 2,
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      pre: zoomTop,
+      async prepare(page) {
+        await fillBlank40(page)
+        await keepFocusAt(page, 3)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+      async afterZoom(page) {
+        await wheelPan(page, 0, 450)
+      },
+    },
+    {
+      key: 'z4-zoom-room',
+      label: '제목만 쓰고 빈 가사, 폼 맨 위(헤더가 보임), 포커스 유지 흉내(레이블~문구가 지금 한 화면보다 크고 판단 기준 한 화면 이하)',
+      conds: ['390x844', '1280x800'],
+      zoom: { '390x844': 2.2, '1280x800': 2 },
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      needs: () => ['label', 'caret', 'error'],
+      pre: roomBand('error', '', 0),
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await keepFocusAt(page, 0)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 'z5-zoom-resave',
+      label: '확대 2배, 가사 = 줄바꿈 3개·커서 3, 폼 맨 위, 포커스 유지 흉내(레이블~커서 줄이 지금 한 화면보다 크고 판단 기준 한 화면 이하)',
+      conds: ['land-568x320'],
+      zoom: 2,
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      needs: () => ['label', 'caret'],
+      pre: roomBand('caret', '\n\n\n', 3),
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await field(page, 'lyrics').fill('\n\n\n')
+        await keepFocusAt(page, 3)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 'z6-zoom-tiny',
+      variant: 'lyrics',
+      label: '확대 4배, 빈 가사, 폼 맨 위, 포커스 유지 흉내(레이블~커서 줄이 지금 한 화면보다 크고 판단 기준 한 화면 이하)',
+      conds: ['land-568x320'],
+      zoom: 4,
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      needs: () => ['label', 'caret'],
+      pre: roomBand('caret', '', 0),
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await keepFocusAt(page, 0)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 'z6-zoom-tiny',
+      variant: 'title',
+      label: '확대 4배, 제목 비움·가사 씀, 폼 맨 위, 제목 칸에서 Enter(제목 칸 높이가 지금 한 화면보다 크고 판단 기준 한 화면 이하)',
+      conds: ['land-568x320'],
+      field: 'title',
+      zoom: 4,
+      submit: 'enter',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      pre: titleBand,
+      async prepare(page) {
+        await field(page, 'lyrics').fill('가사')
+        await keepFocusAt(page, 0, false, 'title')
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+    },
+    {
+      key: 'z7-zoom-pan-x',
+      label: '확대 2배, 빈 가사, 휠로 보이는 영역을 오른쪽·아래로 옮겨 둠, 포커스 유지 흉내',
+      conds: ['390x844'],
+      zoom: 2,
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      needs: () => ['label', 'caret', 'error'],
+      pre: pannedX,
+      check: leftKept,
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await keepFocusAt(page, 0)
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+      async afterZoom(page) {
+        await wheelPan(page, 400, 150)
+      },
+    },
+    {
+      key: 'z8-zoom-still',
+      label: `확대 3배, 제목 비움·가사 2줄, 보이는 영역을 오른쪽으로 옮겨 '${T.save}' 탭(브라우저 포커스 스크롤만으로 레이블·칸·문구가 보임)`,
+      conds: ['land-568x320'],
+      field: 'title',
+      zoom: 3,
+      submit: 'zoomTap',
+      typed: false,
+      shot: 'saved',
+      resave: true,
+      needs: () => ['label', 'caret', 'error'],
+      pre: alreadyShown,
+      check: stillShown,
+      checkNeedsPremise: true,
+      async prepare(page) {
+        await field(page, 'lyrics').fill('가사 첫 줄\n  둘째 줄')
+        await page.evaluate(() => window.scrollTo(0, 0))
+      },
+      // 보이는 영역 왼끝 340(오른쪽 끝 378.67 앞, panToSave 설명). '저장'(x 428~500)은 340~529.3 안이다
+      afterZoom: (page, env) => panToSave(page, env, 340),
     },
     {
       key: 'f1-nofs-keep',
@@ -3194,11 +3687,7 @@ async function scenarioP03(origin) {
       pre: formFeedBelow,
       async prepare(page) {
         await field(page, 'title').fill('제목')
-        // 폼 피드는 키 입력으로 넣기 어려워 값 설정자와 input 이벤트로 넣는다(React가 바뀐 값으로 받는다)
-        await field(page, 'lyrics').evaluate((el, text) => {
-          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, text)
-          el.dispatchEvent(new Event('input', { bubbles: true }))
-        }, FF_TEXT)
+        await setLyrics(page, FF_TEXT)
         await keepFocusAt(page, FF_AT)
         await waitViewSettled(page)
         // 커서 줄 아래끝이 보이는 영역 아래끝 40px 밑에 오게 문서를 민다(1줄 짧게 재는 구현은 덜 내려 커서 줄이 1줄 가려진 채 남는다)
@@ -3206,13 +3695,59 @@ async function scenarioP03(origin) {
         await page.evaluate((dy) => window.scrollBy(0, dy), Math.round(v.caret.bottom - v.viewBottom - 40))
       },
     },
+    {
+      key: 'f3-ff-nbsp',
+      label: '(NBSP 150개 + 줄바꿈) 3번 + 폼 피드 + 빈 줄 60개·커서는 폼 피드 뒤, 커서 줄을 보이는 영역 아래 40px 밖에 둠, 포커스 유지 흉내',
+      conds: ['land-568x320'],
+      submit: 'keep',
+      // 빈 줄·NBSP 줄은 화면에 보이는 것이 없어, 이어서 입력한 글자로 커서 줄 자리를 스크린샷에 남긴다
+      shot: 'typed',
+      resave: true,
+      pre: formFeedNbsp,
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await setLyrics(page, FF_NBSP_TEXT)
+        await keepFocusAt(page, FF_NBSP_AT)
+        await waitViewSettled(page)
+        // f2와 같이 커서 줄 아래끝을 보이는 영역 아래끝 40px 밑에 둔다
+        const v = await fieldView(page, 'lyrics', T.lyricsError)
+        await page.evaluate((dy) => window.scrollBy(0, dy), Math.round(v.caret.bottom - v.viewBottom - 40))
+      },
+    },
+    {
+      key: 'f4-frac-lh',
+      label: '브라우저 글자 크기 설정 흉내(html{font-size:110%} 스타일을 넣음), 빈 줄 2300개·커서 2000, 커서 줄을 헤더 아래끝 200px 위에 둠, 포커스 유지 흉내',
+      conds: ['390x844'],
+      style: FONT_110_CSS,
+      fontPx: 17.6,
+      submit: 'keep',
+      // 빈 줄·NBSP 줄은 화면에 보이는 것이 없어, 이어서 입력한 글자로 커서 줄 자리를 스크린샷에 남긴다
+      shot: 'typed',
+      resave: true,
+      pre: fracLine,
+      check: caretAtGap,
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await setLyrics(page, FRAC_TEXT)
+        await keepFocusAt(page, FRAC_AT)
+        await waitViewSettled(page)
+        // 커서 줄 아래끝을 헤더 아래끝(보이는 영역 위끝) 200px 위에 둔다(앱이 위로 옮겨 위끝을 맞춰야 함)
+        const v = await fieldView(page, 'lyrics', T.lyricsError)
+        await page.evaluate((dy) => window.scrollBy(0, dy), Math.round(v.caret.bottom - (v.viewTop - 200)))
+      },
+    },
   ]
 
   // 사례 하나(1-4·1-5 공통). submit: 'tap'(헤더 '저장'을 손가락으로 탭, 기본), 'enter'(제목 칸에서 Enter), 'keep'(포커스 유지 흉내),
-  // 'zoomTap'(확대 상태에서 보이는 영역 기준 좌표로 '저장' 탭). 제출 직전에 앱 스크롤 호출 기록을 비우고, 제출 뒤 첫 오류 필드가
-  // 포커스·오류 표시가 될 때까지, 이어서 문서·보이는 영역이 멈출 때까지 조건 대기한 뒤 잰다
+  // 'zoomTap'(확대 상태에서 보이는 영역 기준 좌표로 '저장' 탭). field는 첫 오류 필드(기본 가사), zoom은 배율(조건별로 다르면 조건 slug를
+  // 키로 한 객체), style은 폼을 연 뒤 넣는 스타일(f4 글자 크기 흉내)과 그때 기대하는 html 글자 크기 fontPx. 제출 직전에 앱 스크롤 호출
+  // 기록을 비우고, 제출 뒤 첫 오류 필드가 포커스·오류 표시가 될 때까지, 이어서 문서·보이는 영역이 멈출 때까지 조건 대기한 뒤 잰다.
+  // resave면 이어서 '다시 저장 이동 0'을 본다
   const runCaretCase = async (sc, cond) => {
-    const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW, viewport: cond.viewport })
+    const key = sc.field ?? 'lyrics'
+    const message = key === 'title' ? T.titleError : T.lyricsError
+    const zoom = sc.zoom !== null && typeof sc.zoom === 'object' ? sc.zoom[cond.slug] : sc.zoom
+    const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW, viewport: cond.viewport, device: cond.device })
     try {
       if (cond.font) await context.addInitScript(rootFontSizeInit(cond.font))
       const page = await context.newPage()
@@ -3220,19 +3755,22 @@ async function scenarioP03(origin) {
       await page.goto(`${origin}/`)
       await waitList(page)
       await openNewFromList(page)
-      const fontOk = await waitFor(page, (px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, cond.font ?? 16, LIST_WAIT_MS).then(
+      // f4: 브라우저 글자 크기 설정 흉내. 폼을 연 뒤 html 글자 크기 스타일을 넣는다(앱의 rem 크기가 함께 커진다)
+      if (sc.style) await page.addStyleTag({ content: sc.style })
+      const fontPx = sc.fontPx ?? cond.font ?? 16
+      const fontOk = await waitFor(page, (px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, fontPx, LIST_WAIT_MS).then(
         () => true,
         () => false,
       )
-      const env = { ready: true, readyText: '', zoomOk: true }
+      const env = { ready: true, readyText: '', zoomOk: true, zoom }
       await sc.prepare(page, env, cond)
-      if (sc.zoom) {
+      if (zoom) {
         const cdp = await context.newCDPSession(page)
-        env.zoomOk = await pinchZoom(page, cdp, sc.zoom)
+        env.zoomOk = await pinchZoom(page, cdp, zoom)
         if (sc.afterZoom) await sc.afterZoom(page, env)
       }
       const preStill = await waitViewSettled(page)
-      const v0 = await fieldView(page, 'lyrics', T.lyricsError)
+      const v0 = await fieldView(page, key, message)
       const submit = sc.submit ?? 'tap'
       if (submit === 'enter') {
         const active = await activeInfo(page)
@@ -3240,7 +3778,7 @@ async function scenarioP03(origin) {
         env.readyText = `포커스 ${describeActive(active)}`
       } else if (submit === 'keep') {
         env.ready = v0.focused
-        env.readyText = `가사 칸 포커스 ${v0.focused}`
+        env.readyText = `${LABELS[key]} 칸 포커스 ${v0.focused}`
       }
       const baseRaw = (await readScreen(page)).raw
       await resetCounters(page)
@@ -3251,25 +3789,25 @@ async function scenarioP03(origin) {
         submitText = '제목 칸에서 Enter'
       } else if (submit === 'keep') {
         await clickSaveKeepingFocus(page)
-        submitText = `포커스 유지 흉내(가사 칸 포커스를 둔 채 '${T.save}' 버튼 요소의 click())`
+        submitText = `포커스 유지 흉내(${LABELS[key]} 칸 포커스를 둔 채 '${T.save}' 버튼 요소의 click())`
       } else if (submit === 'zoomTap') {
         await page.touchscreen.tap(env.tapPoint.x, env.tapPoint.y)
         submitText = `'${T.save}' 탭(보이는 영역 기준 x ${env.tapPoint.x}·y ${env.tapPoint.y})`
       } else {
         await button(page, T.save).tap()
       }
-      const arg = { labelText: LABELS.lyrics, message: T.lyricsError, typed: '가' }
-      // 가사 칸이 포커스·오류 표시가 될 때까지, 이어서 문서·보이는 영역이 멈출 때까지 조건 대기한 뒤 잰다
+      const arg = { labelText: LABELS[key], message, typed: '가' }
+      // 첫 오류 필드가 포커스·오류 표시가 될 때까지, 이어서 문서·보이는 영역이 멈출 때까지 조건 대기한 뒤 잰다
       const shown = await waitFor(page, fieldErrorShown, arg, LIST_WAIT_MS).then(
         () => true,
         () => false,
       )
       const still = await waitViewSettled(page)
-      const v = await fieldView(page, 'lyrics', T.lyricsError)
+      const v = await fieldView(page, key, message)
       const calls = await readScrollCalls(page)
       const shotName = `P03-5-${sc.key}${sc.variant ? `-${sc.variant}` : ''}-${cond.slug}`
       if (sc.shot === 'saved') await shot(page, `${shotName}.png`)
-      const after = sc.after ? await sc.after(page, env, v) : null
+      const resave = sc.resave ? await resaveMove(page, key, message, v) : null
       let typed = null
       if (sc.typed !== false) {
         await page.keyboard.type(arg.typed)
@@ -3278,20 +3816,20 @@ async function scenarioP03(origin) {
           () => false,
         )
         const typedStill = await waitViewSettled(page)
-        typed = { cleared, still: typedStill, view: await fieldView(page, 'lyrics', T.lyricsError) }
+        typed = { cleared, still: typedStill, view: await fieldView(page, key, message) }
         if (sc.shot === 'typed') await shot(page, `${shotName}-typed.png`)
       }
       const s = await readScreen(page)
-      const pre = sc.pre(v0, env, v)
+      const pre = sc.pre(v0, env, v, calls ?? [])
       const preOk = pre.ok && env.ready && env.zoomOk
       const preText = `${pre.text}${env.readyText ? `, ${env.readyText}` : ''}`
-      // 보여야 할 것: 사례가 정했으면 그것, 아니면 앱 배치 규칙(커서 줄은 늘, 레이블·오류 문구는 규칙상 한 화면에 들어갈 때)
+      // 보여야 할 것: 사례가 정했으면 그것, 아니면 앱 배치 규칙(입력 위치는 늘, 레이블·오류 문구는 규칙상 한 화면에 들어갈 때)
       const needs = sc.needs ? sc.needs(v) : ['caret', ...(v.rule.labelFits ? ['label'] : []), ...(v.rule.errorFits ? ['error'] : [])]
       const needOk = needs.every((part) => fieldPartVisible(v, part))
       const align = alignCheck(v, calls ?? [])
       const extra = sc.check ? sc.check(v, v0, calls ?? [], env) : null
-      // 전제에 기대는 사례 판정(s4 레이블 맞춤·s5 움직이지 않음)은 전제가 맞을 때만 센다. 준비가 어긋나 레이블이 이미 보이거나 무엇이
-      // 가려져 있으면 맞는 앱도 그 판정을 어기므로, 그때는 나머지 판정만으로 미검증(맞음)·실패(틀림)를 가른다
+      // 전제에 기대는 사례 판정(s4 레이블 맞춤·s5 움직이지 않음·z8 움직이지 않음)은 전제가 맞을 때만 센다. 준비가 어긋나 레이블이 이미
+      // 보이거나 무엇이 가려져 있으면 맞는 앱도 그 판정을 어기므로, 그때는 나머지 판정만으로 미검증(맞음)·실패(틀림)를 가른다
       const extraSkipped = extra !== null && sc.checkNeedsPremise === true && !preOk
       const typedOk = typed === null || (typed.cleared && typed.still && typed.view.value.includes(arg.typed) && fieldPartVisible(typed.view, 'caret'))
       const ok =
@@ -3303,24 +3841,28 @@ async function scenarioP03(origin) {
         needOk &&
         align.ok &&
         (extra === null || extra.ok || extraSkipped) &&
-        (after?.ok ?? true) &&
+        (resave === null || resave.ok) &&
         typedOk &&
         songTouches(s).length === 0 &&
         s.raw === baseRaw &&
         s.hash === '#/new'
-      const measured = v0.caretAgree && v.caretAgree && (typed === null || typed.view.caretAgree) && calls !== null
+      const measured =
+        v0.caretAgree && v.caretAgree && (typed === null || typed.view.caretAgree) && calls !== null && (resave === null || resave.measured)
       const glyph = (x) => (x.caretGlyph ? `${Math.round(x.caretGlyph.top)}~${Math.round(x.caretGlyph.bottom)}` : '없음')
       const zoomText = v.vv && Math.abs(v.vv.scale - 1) > 0.01 ? `, 확대 ${r1(v.vv.scale)}배·보이는 영역 위끝 ${r1(v.vv.top)}·왼끝 ${r1(v.vv.left)}` : ''
+      const roomText = v.rule.movable ? `판단 기준 한 화면 ${v.rule.roomMax}(지금 ${v.rule.room})` : `room ${v.rule.room}`
       const ruleText = sc.needs
-        ? `이 사례에서 보여야 할 것 ${needs.map((part) => FIELD_PART_NAMES[part]).join('·')}`
-        : `규칙 room ${v.rule.room}: 레이블~커서 줄 ${v.rule.labelSpan}` +
+        ? `이 사례에서 보여야 할 것 ${needs.map((part) => fieldPartName(v, part)).join('·')}`
+        : `규칙 ${roomText}: 레이블~${fieldPartName(v, 'caret')} ${v.rule.labelSpan}` +
           ` → 레이블 ${v.rule.labelFits ? '보여야 함' : '안 보여도 됨'}, 문구 아래끝 - 기준 ${v.rule.errorSpan ?? '-'} → 문구 ${v.rule.errorFits ? '보여야 함' : '안 보여도 됨'}` +
-          ` → ${needs.map((part) => FIELD_PART_NAMES[part]).join('·')}`
+          ` → ${needs.map((part) => fieldPartName(v, part)).join('·')}`
+      const where = key === 'lyrics' ? `(${v.caretLine}번째 줄, 거울 글자 상자 ${glyph(v)})` : ''
       const text =
-        `${cond.label} ${sc.key}(${sc.label}): 제출 직전 ${preText} → 전제 ${preOk} → ${submitText} → 가사 칸 포커스 ${v.focused}·오류 표시 ${v.invalid}, ` +
+        `${cond.label} ${sc.key}${sc.variant ? `-${sc.variant}` : ''}(${sc.label}): 제출 직전 ${preText} → 전제 ${preOk} → ${submitText} → ` +
+        `${LABELS[key]} 칸 포커스 ${v.focused}·오류 표시 ${v.invalid}, ` +
         `보이는 영역 y ${v.viewTop}~${v.viewBottom}(scrollY ${v.scrollY}${zoomText}): ${fieldPartText(v, 'label')}, ${fieldPartText(v, 'caret')}` +
-        `(${v.caretLine}번째 줄, 거울 글자 상자 ${glyph(v)}), ${fieldPartText(v, 'error')}; ${ruleText} 모두 보임=${needOk}; ${align.text}` +
-        `${extra ? `; ${extra.text}${extraSkipped ? '(전제가 아니어서 이 판정은 세지 않음)' : ''}` : ''}${after ? `; ${after.text}` : ''}` +
+        `${where}, ${fieldPartText(v, 'error')}; ${ruleText} 모두 보임=${needOk}; ${align.text}` +
+        `${extra ? `; ${extra.text}${extraSkipped ? '(전제가 아니어서 이 판정은 세지 않음)' : ''}` : ''}${resave ? `; ${resave.text}` : ''}` +
         (typed
           ? `; '${arg.typed}' 입력 → 오류 문구 사라짐 ${typed.cleared}, ${fieldPartText(typed.view, 'caret')}(scrollY ${typed.view.scrollY}) 보임=${fieldPartVisible(typed.view, 'caret')}`
           : '') +
@@ -3328,7 +3870,7 @@ async function scenarioP03(origin) {
         `${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${env.zoomOk ? '' : ' [확대가 적용되지 않음]'}${preStill && still && (typed === null || typed.still) ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`
       if (ok && !preOk) blocked(id, `${text} → 제출 직전 상태가 이 사례의 전제가 아니어서 시험하지 못함(미검증)`)
       else if (ok && !measured) {
-        const why = calls === null ? '앱 스크롤 호출 기록이 없어' : '커서 줄 줄 상자와 거울 글자 상자가 어긋나'
+        const why = calls === null || resave?.measured === false ? '앱 스크롤 호출 기록이 없어' : '커서 줄 줄 상자와 거울 글자 상자가 어긋나'
         blocked(id, `${text} → ${why} 측정을 믿을 수 없음(미검증)`)
       } else expectThat(id, ok, text)
     } finally {
@@ -3491,14 +4033,27 @@ async function scenarioP03(origin) {
         )
         await openEditFromViewer(page)
         await fillForm(page, { title: `${target.title} 변경 중` })
+        // 새로고침 전에 앱이 beforeunload 리스너를 등록했는지 조건 대기로 확인한다(INIT_SCRIPT의 beforeUnload 계측).
+        // 4차 검증에서 33회 중 1회 대화상자 0회가 나왔다(원인 미확인). 리스너가 생긴 것을 본 뒤에 새로고침해야 대화상자 0회를
+        // '입력이 처리되기 전에 새로고침했다'는 시험 쪽 순서 문제와 가를 수 있다. 사용자 활성화(navigator.userActivation.hasBeenActive)도
+        // 함께 남긴다(브라우저는 조작이 없던 문서의 beforeunload 확인을 생략할 수 있어, 0회가 나오면 원인을 가르는 기록이 된다).
+        // 다시 시도해 0회를 덮지 않는다: 새로고침은 한 번뿐이고, 리스너가 시간 안에 생기지 않거나 대화상자가 0회면 그대로 X다
+        const unloadArmed = await page
+          .waitForFunction(() => window.__p2.beforeUnload().listeners > 0, undefined, { timeout: 5000 })
+          .then(() => true, () => false)
+        const unload = await page.evaluate(() => ({
+          ...window.__p2.beforeUnload(),
+          activation: navigator.userActivation ? navigator.userActivation.hasBeenActive : null,
+        }))
         bu0 = beforeUnloadCount(page)
         await page.reload()
         await waitForm(page, T.editHeading)
         s = await readScreen(page)
         expectThat(
           id,
-          beforeUnloadCount(page) === bu0 + 1 && s.fields.title.value === target.title && s.raw === LEGACY_SONGS_RAW,
-          `수정 폼 변경 중 새로고침(문서를 떠나는 이동) → 브라우저 기본 확인(beforeunload) ${beforeUnloadCount(page) - bu0}회 → 수락 → 저장 없이 다시 열림(제목 "${s.fields.title.value}")`,
+          unloadArmed && beforeUnloadCount(page) === bu0 + 1 && s.fields.title.value === target.title && s.raw === LEGACY_SONGS_RAW,
+          `수정 폼 변경 중 새로고침(문서를 떠나는 이동) → 브라우저 기본 확인(beforeunload) ${beforeUnloadCount(page) - bu0}회 → 수락 → 저장 없이 다시 열림(제목 "${s.fields.title.value}"); ` +
+            `새로고침 전 조건 대기: beforeunload 리스너 ${unload.listeners}개(등록 ${unload.adds}·해제 ${unload.removes}회) ${unloadArmed ? '확인' : '5초 안에 생기지 않음'}, 사용자 활성화 ${unload.activation}`,
         )
       },
       '원복·beforeunload',
@@ -4484,7 +5039,7 @@ async function scenarioP06(origin) {
         expectThat(
           id,
           s.alerts.length === 1 && headerPressed(s) === headerPressed(s0) && s.raw === s0.raw && s.hash === s0.hash && failedSets(s).length === 1,
-          `[뷰어 별] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, aria-pressed ${headerPressed(s0)} 그대로=${headerPressed(s) === headerPressed(s0)}, 원문 그대로=${s.raw === s0.raw}, 주소 그대로`,
+          `[뷰어 별] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, aria-pressed ${headerPressed(s0)} 그대로=${headerPressed(s) === headerPressed(s0)}, 원문 그대로=${s.raw === s0.raw}, 주소 그대로, ${describeWrites(s)}`,
         )
         await shot(page, 'P06-2-viewer-favorite-failed.png')
         await setFailSongWrites(page, false)
@@ -4510,7 +5065,7 @@ async function scenarioP06(origin) {
         expectThat(
           id,
           s.alerts.length === 1 && s.openDialogs === 0 && s.hash === s0.hash && s.viewer !== null && s.raw === s0.raw && failedSets(s).length === 1,
-          `[삭제] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, 대화상자 닫힘, 같은 뷰어 ${s.hash}, 곡 그대로(원문 ===${s.raw === s0.raw})`,
+          `[삭제] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, 대화상자 닫힘, 같은 뷰어 ${s.hash}, 곡 그대로(원문 ===${s.raw === s0.raw}), ${describeWrites(s)}`,
         )
         await setFailSongWrites(page, false)
         await resetCounters(page)
@@ -4541,7 +5096,7 @@ async function scenarioP06(origin) {
             s.raw === s0.raw &&
             s.hash === s0.hash &&
             failedSets(s).length === 1,
-          `[목록 별] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, 별 ${pressedOf(s0, crlf.id)} 그대로, 카드 순서 그대로 ${fmt(cardIds(s))}, 원문 그대로, 주소 그대로`,
+          `[목록 별] 쓰기 예외 → 안내 ${short(s.alerts[0], 60)}, 별 ${pressedOf(s0, crlf.id)} 그대로, 카드 순서 그대로 ${fmt(cardIds(s))}, 원문 그대로, 주소 그대로, ${describeWrites(s)}`,
         )
         await shot(page, 'P06-3-list-star-failed.png')
         await setFailSongWrites(page, false)
@@ -6343,7 +6898,7 @@ async function scenarioP09(server) {
     await button(page, T.clearSearch).click()
     const clearSettled = await waitListState(page, { count: 3, query: '' })
     const cleared = await readScreen(page)
-    // 쓰기 기록은 별 단계 뒤 새로고침부터 쌓인다. 검색 결과를 읽을 때(s)와 X(지우기) 뒤(cleared) 모두 곡 키 쓰기 0회여야 한다(X5-N3)
+    // 쓰기 기록은 별 단계 뒤 새로고침부터 쌓인다. 검색 결과를 읽을 때(s)와 X(지우기) 뒤(cleared) 모두 곡 키 쓰기 0회여야 한다(X5-N2)
     expectThat(
       id,
       found && clearSettled && cleared.cards.length === 3 && songTouches(s).length === 0 && songTouches(cleared).length === 0,
