@@ -149,6 +149,12 @@ const TEXTAREA_CLASS =
 /** 고정 헤더 아래끝(헤더가 보이는 영역 위로 벗어났으면 보이는 영역 위끝)과 지킬 범위 위끝 사이에 두는 여백(px) */
 const REVEAL_GAP_PX = 8
 
+/** 화면 좌표(layout viewport 기준 px)의 위끝·아래끝 */
+interface Span {
+  top: number
+  bottom: number
+}
+
 /**
  * 제출 때 첫 오류 필드로 포커스를 옮긴 직후 화면 위치를 맞춘다. 지킬 범위를 정하고, 그 범위를 '한 화면'(헤더 아래끝 + 여백 ~
  * 보이는 영역 아래끝)에 넣는 가장 작은 스크롤 한 번으로 옮긴다.
@@ -163,6 +169,9 @@ const REVEAL_GAP_PX = 8
  *    내려온다), 아래끝이 보이는 영역 아래로 나가 있으면 아래끝이 보이는 영역 아래끝에 닿도록 아래로 스크롤한다. 둘 다 아니면
  *    움직이지 않는다. 범위가 한 화면보다 크면(입력 위치 자체가 한 화면보다 큰 극단적인 경우) 아래끝에 맞추면 위끝이 헤더 밑으로
  *    가므로 위끝을 맞춘다.
+ * 4. 남은 이동: 3에서 스크롤했으면 같은 처리기 안에서 지킬 범위·헤더·보이는 영역을 다시 재고, 문서가 스크롤 끝에 막혀 아직 한 화면에
+ *    들지 않으면 남은 만큼 보이는 영역 자체를 옮긴다(revealInVisualViewport). 이미 보이면 3에서 움직이지 않으므로 같은 상태에서 다시
+ *    저장해도 아무것도 하지 않는다.
  *
  * 브라우저 포커스 스크롤의 결과에 기대지 않고 위·아래를 모두 직접 맞추는 이유(Chromium 실측)
  * - 포커스·커서 드러내기는 위쪽 고정(sticky) 헤더를 모른다. 커서가 뷰포트 안이면 헤더에 가려 있어도 움직이지 않아, 커서 줄이
@@ -171,6 +180,9 @@ const REVEAL_GAP_PX = 8
  *   아래에 남는다. 아래끝도 맞추므로 포커스 스크롤이 어떻게 되든 같은 규칙으로 보인다.
  * - 보이는 영역은 visualViewport 기준이다(화면 키보드·확대로 줄어든 영역). 없으면 innerHeight를 쓴다.
  *   헤더가 보이는 영역 위로 벗어나 있으면(확대해 아래로 옮겨 본 경우 등) 보이는 영역 위끝이 기준이다.
+ *   3의 window.scrollBy는 문서(layout viewport)만 옮긴다. 확대(핀치)·화면 키보드로 보이는 영역이 layout viewport보다 작을 때
+ *   문서가 스크롤 끝에 막히면(스크롤 범위 0 포함) 남은 만큼이 옮겨지지 않고 보이는 영역도 그대로라 지킬 범위가 보이지 않았다
+ *   (확대 2배 실측: scrollBy는 scrollY만 바꾸고 visualViewport.offsetTop은 그대로). 4가 그 남은 만큼을 옮긴다.
  * - 제출 처리기 안에서 그리기 전에 한 번에 옮긴다. 페이지에 scroll-behavior를 지정하지 않았고 instant로 부른다.
  */
 function revealInvalidField(
@@ -178,23 +190,124 @@ function revealInvalidField(
   error: HTMLElement | null,
   header: HTMLElement | null,
 ): void {
-  const viewport = window.visualViewport
-  const viewTop = viewport?.offsetTop ?? 0
-  const viewBottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight
-  const top = Math.max(header?.getBoundingClientRect().bottom ?? 0, viewTop) + REVEAL_GAP_PX
+  const view = visibleArea(header)
   // 한 화면의 높이
-  const room = viewBottom - top
+  const room = view.bottom - view.top
   const input = inputPosition(control)
-  const labelTop = (control.labels?.[0] ?? control).getBoundingClientRect().top
-  const keepTop = input.bottom - labelTop <= room ? labelTop : input.top
+  const label = control.labels?.[0] ?? control
+  const labelTop = label.getBoundingClientRect().top
+  const keepsLabel = input.bottom - labelTop <= room
+  const keepTop = keepsLabel ? labelTop : input.top
   const errorBottom = error?.getBoundingClientRect().bottom
-  const keepBottom =
-    errorBottom !== undefined && errorBottom - keepTop <= room ? Math.max(input.bottom, errorBottom) : input.bottom
+  const keepsError = errorBottom !== undefined && errorBottom - keepTop <= room
+  const keepBottom = keepsError ? Math.max(input.bottom, errorBottom) : input.bottom
 
   let dy = 0
-  if (keepTop < top || keepBottom - keepTop > room) dy = keepTop - top
-  else if (keepBottom > viewBottom) dy = keepBottom - viewBottom
-  if (dy !== 0) scrollPageBy(dy)
+  if (keepTop < view.top || keepBottom - keepTop > room) dy = keepTop - view.top
+  else if (keepBottom > view.bottom) dy = keepBottom - view.bottom
+  if (dy === 0) return
+  const controlTop = control.getBoundingClientRect().top
+  scrollPageBy(dy)
+  // 4. 스크롤한 뒤의 같은 지킬 범위. 입력 위치(가사 칸은 커서 줄)는 칸과 함께 움직이므로 칸이 움직인 만큼 옮긴다. 페이지
+  // 스크롤은 칸 안 배치를 바꾸지 않으므로 복제 칸으로 다시 재지 않는다
+  revealInVisualViewport(() => {
+    const moved = control.getBoundingClientRect().top - controlTop
+    const inputBottom = input.bottom + moved
+    const keptErrorBottom = keepsError ? error?.getBoundingClientRect().bottom : undefined
+    return {
+      top: keepsLabel ? label.getBoundingClientRect().top : input.top + moved,
+      bottom: keptErrorBottom === undefined ? inputBottom : Math.max(inputBottom, keptErrorBottom),
+    }
+  }, header)
+}
+
+/**
+ * 한 화면: 고정 헤더 아래끝(헤더가 보이는 영역 위로 벗어났으면 보이는 영역 위끝) + 여백부터 보이는 영역 아래끝까지(화면 좌표).
+ * 보이는 영역은 visualViewport, 없으면 innerHeight다(revealInvalidField 참고)
+ */
+function visibleArea(header: HTMLElement | null): Span {
+  const viewport = window.visualViewport
+  const viewTop = viewport?.offsetTop ?? 0
+  return {
+    top: Math.max(header?.getBoundingClientRect().bottom ?? 0, viewTop) + REVEAL_GAP_PX,
+    bottom: viewport ? viewport.offsetTop + viewport.height : window.innerHeight,
+  }
+}
+
+/**
+ * revealInvalidField 4: 문서 스크롤 뒤에도 지킬 범위(measureKeep이 다시 잰 값)가 한 화면에 들지 않으면 남은 만큼 보이는
+ * 영역(visualViewport) 자체를 옮긴다.
+ * - 보이는 영역이 layout viewport와 같으면(확대·화면 키보드가 없는 일반 경로) 옮길 곳이 없으므로 다시 재지도 않고 끝낸다. 그때
+ *   남는 어긋남은 문서가 끝에 막힌 것이다. layout viewport 높이는 document.documentElement.clientHeight(스크롤바 제외)다.
+ * - 옮길 수 있는 것은 layout viewport(화면 좌표 0 ~ 그 높이) 안에 있는 부분뿐이다. 지킬 범위를 그 안으로 잘라서 처리한다.
+ * - 남은 이동은 3과 같은 규칙으로 정한다. 위끝이 한 화면 위끝보다 위에 있거나 범위가 한 화면보다 크면 위끝 맞춤으로, 보이는 영역
+ *   위끝을 floor(위끝 - 여백)으로 옮긴다. 범위가 한 화면보다 커도 문서 스크롤이 위끝을 이미 한 화면 위끝에 맞췄으면(문서 스크롤은
+ *   정수로 바깥쪽 반올림하므로 1px 미만 차이) 남은 이동이 없다. 아니고 아래끝이 보이는 영역 아래로 나가 있으면 보이는 영역 위끝을
+ *   ceil(아래끝 - 보이는 영역 높이)(아래끝이 보이는 가장 작은 정수)로 옮긴다. 보이는 영역은 layout viewport 안(0 ~ layout viewport
+ *   높이 - 보이는 영역 높이)에서만 움직이므로 그 끝에 닿으면 브라우저가 거기서 멈춘다. 1px 미만이라도 옮긴다: 사용자가 확대·이동해
+ *   둔 보이는 영역 위끝이 소수 자리면 정수 자리로 옮겨야 지킬 범위가 온전히 보이고, 같은 상태에서 다시 저장할 때 아무것도 하지 않는다.
+ * - 고정 헤더는 layout viewport에 붙어 있어 보이는 영역을 옮겨도 화면 좌표가 그대로다. 위로 막힌 문서 맨 위에서는 폼이 헤더 아래
+ *   여백보다 아래에서 시작하므로 위끝을 맞추면 헤더는 보이는 영역 위로 벗어난다. 아래끝을 맞출 때는 범위가 한 화면보다 크지 않고
+ *   보이는 영역이 아래로만 가서 한 화면이 줄지 않으므로 위끝도 한 화면 안에 남는다.
+ */
+function revealInVisualViewport(measureKeep: () => Span, header: HTMLElement | null): void {
+  const viewport = window.visualViewport
+  const layoutHeight = document.documentElement.clientHeight
+  if (!viewport || layoutHeight - viewport.height < 1) return
+  const keep = measureKeep()
+  const top = Math.max(keep.top, 0)
+  const bottom = Math.min(keep.bottom, layoutHeight)
+  if (bottom <= top) return
+  const view = visibleArea(header)
+  let target: number
+  if (top < view.top || bottom - top > view.bottom - view.top) {
+    if (Math.abs(top - view.top) < 1) return
+    target = Math.floor(top - REVEAL_GAP_PX)
+  } else if (bottom > view.bottom) {
+    target = Math.ceil(bottom - viewport.height)
+  } else {
+    return
+  }
+  scrollVisualViewportTo(Math.max(target, 0), viewport)
+}
+
+/**
+ * 보이는 영역(visualViewport) 위끝을 화면 좌표 top(정수)으로 옮긴다. 보이는 영역만 옮기는 표준 API가 없어서, 그 자리에 보이지
+ * 않는 1px 표지를 body 끝에 잠깐 붙여 scrollIntoView(block start)를 부르고 바로 지운다.
+ * - scrollIntoView는 보이는 영역을 먼저 옮기고 남는 몫만 문서 스크롤로 넘긴다(Chromium 실측: 확대 2배·스크롤 범위 0에서 보이는
+ *   영역 위끝 0 → 298, scrollY 그대로). 남는 몫(보이는 영역이 끝에 닿은 경우)이 가는 문서 스크롤은 이미 그 방향 끝에 막혀 있다.
+ * - 표지 위끝을 정수로 두고 위끝 맞춤(start)으로 부른다. Chromium에서 소수 좌표 표지는 요청한 자리와 1px 넘게 어긋나기도
+ *   했고(배율 2.37, 아래끝 맞춤), 정수 좌표 표지의 위끝 맞춤은 배율 1.5·2·2.37·3, 문서 스크롤 0·끝, 가로로 옮겨 둔 보이는 영역에서
+ *   모두 요청한 자리와 같았다(실측). 그래서 같은 상태에서 다시 저장하면 지킬 범위가 이미 한 화면 안에 있다.
+ * - 실제 요소(레이블·문구)에 부르지 않는 이유: 커서 줄과 여백은 맞출 요소가 없고, 요소가 보이는 영역보다 넓으면 가로로도
+ *   옮겼다(실측: 문구는 보이는 영역을 왼쪽 끝 맞춤으로 20px, 레이블은 옆으로 옮겨 둔 보이는 영역을 150 → 20으로).
+ * - 표지는 보이는 영역 가로 가운데의 폭 1px라서 가로 정렬(기본값 nearest)로 가로 위치가 바뀌지 않는다(확대해 옆으로 옮겨 둔
+ *   상태를 그대로 둔다). 세로로도 layout viewport 안에 두므로 문서의 스크롤 범위를 늘리지 않는다.
+ * - 문서 기준(absolute)으로 놓는다. html의 화면 좌표를 빼서 문서 좌표로 바꾼다. 화면 기준(fixed) 표지도 Chromium에서는 같았지만
+ *   fixed 요소는 문서와 함께 스크롤되지 않아, 그런 요소를 드러내는 스크롤은 엔진마다 다르게 다룰 수 있다.
+ * - measureContentHeight의 복제 칸처럼 보이지 않고(visibility hidden) 누를 수 없으며(pointer-events none) 보조기기에 나타나지
+ *   않는다(aria-hidden). 포커스를 받지 않고 선택·입력값을 건드리지 않으며, 같은 처리기 안에서 지워 그려지지 않는다.
+ *   지연(requestAnimationFrame·타이머)은 없다.
+ */
+function scrollVisualViewportTo(top: number, viewport: VisualViewport): void {
+  const origin = document.documentElement.getBoundingClientRect()
+  const marker = document.createElement('div')
+  for (const [name, value] of [
+    ['position', 'absolute'],
+    ['top', `${top - origin.top}px`],
+    ['left', `${viewport.offsetLeft + viewport.width / 2 - origin.left}px`],
+    ['width', '1px'],
+    ['height', '1px'],
+    ['margin', '0'],
+    ['visibility', 'hidden'],
+    ['pointer-events', 'none'],
+  ] as const) {
+    marker.style.setProperty(name, value)
+  }
+  marker.setAttribute('aria-hidden', 'true')
+  document.body.append(marker)
+  marker.scrollIntoView({ block: 'start', behavior: 'instant' })
+  marker.remove()
 }
 
 /**
@@ -204,21 +317,51 @@ function revealInvalidField(
  *   못한다. 오류가 난 가사는 공백·보이지 않는 문자뿐이지만 줄바꿈되는 공백(NBSP U+00A0 등)뿐인 긴 줄은 칸 폭에서 여러 줄로
  *   나뉜다(TEXTAREA_CLASS 참고). 어림은 그런 커서 줄을 실제보다 위로 잡아 레이블을 내려도 된다고 잘못 판단했고, 그러면 커서 줄이
  *   화면 아래로 나가거나 문구를 잃었다(Chromium 실측). ASCII 공백·탭·전각 공백 줄은 줄 끝에 매달려 줄바꿈되지 않는다.
+ * - 잰 내용 높이는 (커서 앞 줄바꿈 수 + 1) × 줄 높이보다 작게 잡지 않는다. 줄 높이가 normal이 아니라 정해진 값(leading-relaxed)이라
+ *   높이가 있는 줄은 모두 그 이상이고 줄바꿈마다 줄이 하나씩 생기므로 아래 한계로 안전하다. 복제 칸의 글은 커서에서 끝나므로,
+ *   커서 줄에 폼 피드(U+000C)만 있으면 복제 칸에서는 줄바꿈으로 끝나지 않는 그 마지막 줄이 높이 0인 줄(CSS 2.1 9.4.2)이 되어
+ *   1줄 짧게 잡혔다. 실제 칸에서는 뒤에 줄바꿈이 있어 한 줄 높이를 가진다(Chromium 실측: 칸에 포커스가 남은 채 저장하면 커서가
+ *   화면 아래로 1줄 벗어났다). 줄바꿈되는 공백(NBSP 등)뿐인 긴 줄처럼 자동 줄바꿈이 있으면 잰 값이 더 커서 잰 값이 그대로
+ *   쓰인다. 배치를 계산하지 않는 환경(잰 높이가 0, 예: jsdom)에서는 이 아래 한계가 곧 어림값이다.
+ * - 칸이 안에서 넘치는데 커서 줄이 칸 안에서 보이지 않으면 먼저 칸 안 스크롤을 옮겨 커서 줄을 보인다(revealLineInBox).
  * - 줄 아래끝 = 칸 위끝 + 위 테두리 + 위 여백 + 잰 내용 높이 - 칸 안 스크롤(scrollTop), 줄 위끝 = 아래끝 - 줄 높이.
  *   field-sizing을 지원하지 않는 브라우저는 칸 안에서 스크롤하므로 scrollTop을 뺀다. 지금 가사 칸은 Tailwind preflight로
  *   테두리가 0이고 경계(ring)는 box-shadow라 배치에 들어가지 않지만, 테두리를 바꿔도 맞도록 계산에 넣어 둔다.
- * - 배치를 계산하지 않는 환경(잰 높이가 0, 예: jsdom)에서는 커서 앞 줄바꿈 수 × 줄 높이로 어림한다.
  */
-function inputPosition(control: HTMLInputElement | HTMLTextAreaElement): { top: number; bottom: number } {
+function inputPosition(control: HTMLInputElement | HTMLTextAreaElement): Span {
   const rect = control.getBoundingClientRect()
   if (!(control instanceof HTMLTextAreaElement)) return { top: rect.top, bottom: rect.bottom }
   const style = getComputedStyle(control)
   const lineHeight = px(style.lineHeight) || px(style.fontSize) * 1.2
   const caret = control.selectionDirection === 'backward' ? control.selectionStart : control.selectionEnd
   const before = control.value.slice(0, caret)
-  const contentHeight = measureContentHeight(control, style, before) || before.split('\n').length * lineHeight
-  const bottom = rect.top + px(style.borderTopWidth) + px(style.paddingTop) + contentHeight - control.scrollTop
+  const contentHeight = Math.max(measureContentHeight(control, style, before), before.split('\n').length * lineHeight)
+  // 칸 안 스크롤 좌표(칸 내용의 위끝 = 0, 위 여백 포함)에서 커서 줄 아래끝
+  const lineBottom = px(style.paddingTop) + contentHeight
+  revealLineInBox(control, style, lineBottom - lineHeight, lineBottom)
+  const bottom = rect.top + px(style.borderTopWidth) + lineBottom - control.scrollTop
   return { top: bottom - lineHeight, bottom }
+}
+
+/**
+ * 가사 칸이 안에서 넘치고(scrollHeight > clientHeight) 커서 줄(칸 안 스크롤 좌표 lineTop ~ lineBottom)이 칸의 보이는 내용
+ * 영역(scrollTop ~ scrollTop + clientHeight) 밖이면, 칸 안 스크롤을 가장 적게 옮겨 커서 줄을 칸 안에 보인다. 포커스가 칸으로
+ * 옮겨 올 때 브라우저가 하는 일이다.
+ * - 칸이 안에서 넘치는 경우: field-sizing을 지원하지 않는 브라우저, 사용자가 손잡이로 칸 높이를 정한 경우. 칸에 이미 포커스가
+ *   있으면(버튼을 눌러도 포커스가 칸에 남는 브라우저) focus()가 아무것도 하지 않아 칸 안에서 잘린 커서 줄이 그대로 남는다. 그 위치를
+ *   그대로 쓰면 페이지를 칸 밖의 커서 줄 쪽으로(문서 끝까지) 스크롤해 레이블은 헤더 밑으로 가고 커서는 여전히 칸 안에서 잘렸다
+ *   (Chromium 실측, 568x320).
+ * - 옮길 때는 커서 줄 위나 아래로 칸의 여백만큼 함께 보인다. 그래서 첫 줄·끝 줄에서는 칸 안 스크롤이 0·최대가 되어 Chromium이
+ *   포커스를 옮길 때와 같다(실측). 가운데 줄에서 Chromium은 커서 줄을 칸 가운데에 두지만 여기서는 가장 적게 옮긴다. 여백 없이
+ *   맞추면 커서 줄이 칸 가장자리에 붙는다(Chromium은 커서 글자 상자만 맞춰 줄 상자 아래 3px가 잘린 채 두기도 했다).
+ * - 칸이 내용만큼 늘어나는(field-sizing content) 일반 경로에서는 넘치지 않으므로 아무것도 하지 않는다.
+ */
+function revealLineInBox(control: HTMLTextAreaElement, style: CSSStyleDeclaration, lineTop: number, lineBottom: number): void {
+  const { scrollTop, clientHeight } = control
+  if (control.scrollHeight <= clientHeight || (lineTop >= scrollTop && lineBottom <= scrollTop + clientHeight)) return
+  const top = lineTop - px(style.paddingTop)
+  const bottom = lineBottom + px(style.paddingBottom)
+  control.scrollTop = lineTop < scrollTop || bottom - top > clientHeight ? top : bottom - clientHeight
 }
 
 /** 계산 스타일의 길이 값(px 문자열)을 숫자로. 'normal'·'auto' 등은 0 */
