@@ -53,12 +53,17 @@
  *        오른쪽·아래로 옮겨 둔 확대 2배 → 보이는 영역 왼끝 그대로(z7-zoom-pan-x). 브라우저 포커스 스크롤만으로 레이블·칸·문구가 다
  *        보이는 가로 568x320 확대 3배 '저장' 탭 → 앱 스크롤 호출 0회·문구 잘리지 않음(z8-zoom-still). 커서 줄 측정(Y2): (NBSP
  *        150개 + 줄바꿈) 3줄 뒤 폼 피드 줄의 커서(f3-ff-nbsp), 브라우저 글자 크기 110% 흉내(html{font-size:110%} 스타일을 넣음, 줄 높이
- *        28.6px) 빈 줄 2300개의 2000번째 줄 → 커서 줄 위끝 = 헤더 아래끝 + 8px(f4-frac-lh). 커서를 둔 채 저장은 '저장' 버튼 요소의
- *        click()으로 흉내 내고 출력에 '포커스 유지 흉내'로 적는다.
+ *        28.6px) 빈 줄 2300개의 2000번째 줄 → 커서 줄 위끝 = 헤더 아래끝 + 8px(f4-frac-lh). 일반 경로(확대 없음) 다시 저장
+ *        (g1-frac-resave): 390 폭 글자 110%·117%·130% 흉내, 제목만 넣은 빈 가사의 레이블을 헤더 아래끝 5px 위에 가린 채 커서를 둔
+ *        저장을, 높이만 큰 폼에서 잰 '레이블~커서 줄 = 한 화면' 경계 높이 둘레의 높이마다 → 커서 줄이 보이고, 앱이 스크롤했으면 레이블이
+ *        헤더에 가리지 않고 헤더 아래 8px에 ±1px, '정렬'·'다시 저장 이동 0'('정렬'은 레이블~커서 줄과 한 화면이 1px 안으로 차이 나면 앱과
+ *        이 스크립트의 커서 줄 측정 차 때문에 레이블을 넣은 해석과 뺀 해석 중 하나만 맞으면 됨). 시험한 높이에 경계 상태(1px 미만 차이)가
+ *        없으면 미검증.
+ *        커서를 둔 채 저장은 '저장' 버튼 요소의 click()으로 흉내 내고 출력에 '포커스 유지 흉내'로 적는다.
  *        앱이 스크롤을 불렀으면(window.scrollBy·scrollIntoView 호출 기록) 지킬 범위(F16 배치 규칙: 판단 기준 한 화면 roomMax에 드는
  *        레이블·문구까지)의 위끝이 max(헤더 아래끝, 보이는 영역 위끝) + 8px에, 또는 아래끝이 보이는 영역 아래끝에 ±1px로 맞고,
  *        범위가 앱이 판단할 때의 한 화면보다 크면 두 끝이 다 들어오며, 앱이 판단하던 때 이미 다 보였으면 호출이 없어야 함('정렬'.
- *        문서·보이는 영역이 끝에 막혀 맞춤 자리까지 못 간 경우만 예외). z1·z2·z3~z8·f3·f4는 이어서 같은 상태에서 '저장' click()을
+ *        문서·보이는 영역이 끝에 막혀 맞춤 자리까지 못 간 경우만 예외). z1·z2·z3~z8·f3·f4·g1은 이어서 같은 상태에서 '저장' click()을
  *        한 번 더 불러 앱 스크롤 호출 0회·scrollY·보이는 영역 위끝 그대로인지 본다('다시 저장 이동 0')
  *   P04  검색·별: QA 2절 데이터(A~D, 가사에 '반딧불')로 검색 예시를 실제 입력으로 재현(카드 순서), X·필터 초기화, 검색 중 쓰기 0회.
  *        카드 별 터치·키보드(Tab 뒤 Enter·Space) → URL 불변·즉시 정렬. 뷰어 별 → 가사 scrollTop 유지.
@@ -1765,13 +1770,17 @@ async function fieldView(page, key, message, at = null) {
     { labelText: LABELS[key], message, at },
   )
 }
-/** fieldView의 한 부분(label·control·firstLine·caret·error)이 보이는 영역(헤더 아래끝~화면 아래끝) 안에 온전히 있는지(0.5px 허용) */
-const fieldPartVisible = (v, part) => v.found && v[part] !== null && v[part].top >= v.viewTop - 0.5 && v[part].bottom <= v.viewBottom + 0.5
+/**
+ * fieldView의 한 부분(label·control·firstLine·caret·error)이 보이는 영역(헤더 아래끝~화면 아래끝) 안에 온전히 있는지(기본 0.5px 허용.
+ * g1-frac-resave의 커서 줄은 caretLineSlack 폭을 준다: runCaretCase의 caretSlack 설명 참고)
+ */
+const fieldPartVisible = (v, part, tol = 0.5) =>
+  v.found && v[part] !== null && v[part].top >= v.viewTop - tol && v[part].bottom <= v.viewBottom + tol
 const FIELD_PART_NAMES = { label: '레이블', control: '칸', firstLine: '첫 줄', caret: '커서 줄', error: '오류 문구' }
 /** 부분 이름. 한 줄 입력 칸(input)의 입력 위치(caret)는 칸 전체다 */
 const fieldPartName = (v, part) => (part === 'caret' && v.tag === 'input' ? '칸' : FIELD_PART_NAMES[part])
-const fieldPartText = (v, part) =>
-  `${fieldPartName(v, part)} ${v.found && v[part] ? `${Math.round(v[part].top)}~${Math.round(v[part].bottom)}${fieldPartVisible(v, part) ? '' : '(안 보임)'}` : '없음'}`
+const fieldPartText = (v, part, tol = 0.5) =>
+  `${fieldPartName(v, part)} ${v.found && v[part] ? `${Math.round(v[part].top)}~${Math.round(v[part].bottom)}${fieldPartVisible(v, part, tol) ? '' : '(안 보임)'}` : '없음'}`
 /** waitFor 조건: 레이블 문구의 필드가 포커스·aria-invalid이고 그 필드의 오류 문구(aria-describedby)가 message다 */
 const fieldErrorShown = ({ labelText, message }) => {
   const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim()
@@ -1914,11 +1923,36 @@ function caretLineSlack(v) {
  *   그때 보이는 영역(max(헤더 아래끝, V) ~ V + 보이는 영역 높이, 여백 없이) 안에 0.5px 넘게 들어와 있었으면 앱은 아무것도 하지 않아야
  *   한다(규칙: 이미 보이면 움직이지 않음). 저장 뒤 위치를 첫 호출 직전 scrollY만큼 되돌려 비교한다(보이는 영역을 옮겨도 화면 좌표는
  *   그대로다. 문구는 제출 처리 중 스크롤 전에 이미 그려져 있다). 그런데 호출이 있으면 정렬 실패다.
+ * - 레이블 경계(opts.labelSlack, 기본 0 = 쓰지 않음. g1-frac-resave만 caretLineSlack 폭을 준다): 레이블을 지킬 범위에 넣을지는 이
+ *   스크립트가 잰 레이블~커서 줄로 정하는데, 앱은 다른 복제 칸으로 커서 줄을 재므로(위 caretLineSlack 설명) 두 값이 1px 가까이
+ *   어긋나고 그 부호도 글꼴마다 다르다(글자 110% 390x143은 이 스크립트가 커서 줄을 0.5px 넘게 아래로, 115% 390x149는 위로 잼). 그래서
+ *   레이블~커서 줄과 roomMax의 차가 labelSlack보다 작으면 앱이 어느 쪽으로 판단했는지 이 측정으로 가릴 수 없는 경계(측정 차 안)로 보고,
+ *   레이블을 넣은 해석과 뺀 해석을 모두 판정해 하나라도 맞으면 맞음으로 한다. 레이블~커서 줄이 한 화면보다 길면 커서 줄이 우선이고
+ *   레이블은 헤더 밑에 남을 수 있으므로(점검표 10절 X1-N2) 경계 안에서는 어느 해석도 사양 위반이 아니다. 경계가 아니면(labelSlack 0
+ *   포함) 위 규칙 그대로 한 번만 판정하고 출력도 같다
  */
-function alignCheck(v, calls) {
+function alignCheck(v, calls, { labelSlack = 0 } = {}) {
+  const { roomMax } = v.rule
+  const labelSpan = v.caret.bottom - v.label.top
+  const diff = labelSpan - roomMax
+  if (!(labelSlack > 0 && Math.abs(diff) < labelSlack)) return alignJudge(v, calls, labelSpan <= roomMax + 0.1)
+  const fit = alignJudge(v, calls, true)
+  const cut = alignJudge(v, calls, false)
+  const ok = fit.ok || cut.ok
+  const what = v.tag === 'textarea' ? '커서 줄' : '칸'
+  return {
+    judged: true,
+    ok,
+    text:
+      `앱 스크롤 호출 ${calls.length}회${calls.length > 0 ? `[${describeScrollCalls(calls)}]` : ''} → 레이블 경계(측정 차 안): 레이블~${what} ` +
+      `${r1(labelSpan)} - 판단 기준 한 화면 ${r1(roomMax)} = ${r1(diff)}px가 ${labelSlack}px 안이라 앱이 레이블을 넣었는지 가릴 수 없음, ` +
+      `저장 뒤 한 화면 ${r1(v.viewTop + REVEAL_GAP)}~${r1(v.viewBottom)} → 레이블을 넣은 해석 ${fit.brief}, 뺀 해석 ${cut.brief} → 정렬=${ok}`,
+  }
+}
+/** '정렬' 한 번 판정(alignCheck 설명). labelFits는 레이블을 지킬 범위에 넣는 해석인지. brief는 레이블 경계에서 두 해석을 함께 적을 짧은 결과 */
+function alignJudge(v, calls, labelFits) {
   const { movable, roomMax } = v.rule
   const tol = movable ? 1 : 0
-  const labelFits = v.caret.bottom - v.label.top <= roomMax + 0.1
   const keepTop = labelFits ? v.label.top : v.caret.top
   const errorFits = v.error !== null && v.error.bottom - keepTop <= roomMax + 0.1
   const errorEnds = errorFits && v.error.bottom > v.caret.bottom
@@ -1945,6 +1979,7 @@ function alignCheck(v, calls) {
       text:
         `앱 스크롤 호출 0회 → 지킬 범위 ${rangeText}가 보이는 영역 ${r1(v.viewTop)}~${r1(bottom)}${tol ? `(+${tol})` : ''} 안` +
         `${topOnly ? '(범위가 한 화면보다 커 위끝만 봄)' : ''}=${ok} → 정렬=${ok}`,
+      brief: `지킬 범위 ${r1(keepTop)}~${r1(keepBottom)}가 보이는 영역 안${topOnly ? '(위끝만 봄)' : ''}=${ok}`,
     }
   }
   const first = calls[0].before
@@ -2000,6 +2035,9 @@ function alignCheck(v, calls) {
       `앱 스크롤 호출 ${calls.length}회[${describeScrollCalls(calls)}] → 지킬 범위 ${rangeText}, 앱이 판단할 때 한 화면 ${r1(roomThen)}` +
       `${midRange ? '(범위가 이보다 커 두 끝 모두 들어가야 함)' : ''}, 저장 뒤 한 화면 ${r1(top)}~${r1(bottom)} → ` +
       `${how ?? `위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px${note}`}${shownText} → 정렬=${ok}`,
+    brief:
+      `지킬 범위 ${r1(keepTop)}~${r1(keepBottom)} → ${how ?? `위끝 차 ${r1(dTop)}px·아래끝 차 ${r1(dBottom)}px${note}`}` +
+      `${wasShown ? '(이미 보였는데 스크롤함)' : ''}=${ok}`,
   }
 }
 /** CDP로 손가락 확대 배율(page scale)을 정하고 visualViewport 배율이 그 값이 될 때까지 기다린다(조건 대기). 됐으면 true */
@@ -3208,7 +3246,7 @@ async function scenarioP03(origin) {
   //        메뉴를 쓴 것이 아니다), 빈 줄 2300개·커서 2000(2001번째 줄), 커서 줄을 헤더 아래끝 200px 위(화면 밖)에 두고 포커스 유지 흉내.
   //        앱이 위로 옮겨 커서 줄 위끝이 헤더 아래 8px에 와야 한다. 복제 칸에 계산 줄 높이(px)를 그대로 주거나 줄바꿈 수 × 줄 높이를 아래
   //        한계로 쓰면 소수 줄 높이가 2000줄 동안 쌓여 커서 줄을 수십 px 아래로 잡는다(전제로 그 차이를 확인)
-  //      '다시 저장 이동 0'(z1·z2·z3~z8·f3·f4): 첫 저장을 잰 뒤 같은 상태에서 '저장' 버튼 요소의 click()을 한 번 더 부른다(포커스 유지
+  //      '다시 저장 이동 0'(z1·z2·z3~z8·f3·f4, 1-6의 g1): 첫 저장을 잰 뒤 같은 상태에서 '저장' 버튼 요소의 click()을 한 번 더 부른다(포커스 유지
   //      흉내). 앱 스크롤 호출 0회이고 scrollY·보이는 영역 위끝이 그대로여야 한다(보이는 영역 왼끝의 흔들림은 보지 않는다).
   //      전제가 다르면(확대가 걸리지 않음, 탭이 '저장'에 닿을 자리가 아님, 포커스가 칸에 없음, 칸 높이가 고정되지 않음 등) 미검증이다.
   //      '가' 입력은 f3·f4만 이어서 한다(빈 줄·NBSP 줄은 화면에 보이는 것이 없어, 입력한 글자로 커서 줄 자리를 스크린샷에 남기고 입력 뒤
@@ -3738,11 +3776,13 @@ async function scenarioP03(origin) {
     },
   ]
 
-  // 사례 하나(1-4·1-5 공통). submit: 'tap'(헤더 '저장'을 손가락으로 탭, 기본), 'enter'(제목 칸에서 Enter), 'keep'(포커스 유지 흉내),
+  // 사례 하나(1-4·1-5·1-6 공통). submit: 'tap'(헤더 '저장'을 손가락으로 탭, 기본), 'enter'(제목 칸에서 Enter), 'keep'(포커스 유지 흉내),
   // 'zoomTap'(확대 상태에서 보이는 영역 기준 좌표로 '저장' 탭). field는 첫 오류 필드(기본 가사), zoom은 배율(조건별로 다르면 조건 slug를
-  // 키로 한 객체), style은 폼을 연 뒤 넣는 스타일(f4 글자 크기 흉내)과 그때 기대하는 html 글자 크기 fontPx. 제출 직전에 앱 스크롤 호출
+  // 키로 한 객체), style은 폼을 연 뒤 넣는 스타일(f4·g1 글자 크기 흉내)과 그때 기대하는 html 글자 크기 fontPx. 제출 직전에 앱 스크롤 호출
   // 기록을 비우고, 제출 뒤 첫 오류 필드가 포커스·오류 표시가 될 때까지, 이어서 문서·보이는 영역이 멈출 때까지 조건 대기한 뒤 잰다.
-  // resave면 이어서 '다시 저장 이동 0'을 본다
+  // resave면 이어서 '다시 저장 이동 0'을 본다(resaveShot이면 그 뒤 스크린샷도). caretSlack은 아래 '보여야 할 것' 판정의 커서 줄 허용 폭,
+  // labelSlack은 '정렬'의 레이블 경계(alignCheck)를 쓸지(둘 다 g1만 켠다).
+  // 돌려주는 값(시험했는지·제출 직전·저장 뒤 측정·앱 스크롤 호출)은 g1이 높이들의 경계 전제를 모아 볼 때만 쓴다
   const runCaretCase = async (sc, cond) => {
     const key = sc.field ?? 'lyrics'
     const message = key === 'title' ? T.titleError : T.lyricsError
@@ -3808,6 +3848,8 @@ async function scenarioP03(origin) {
       const shotName = `P03-5-${sc.key}${sc.variant ? `-${sc.variant}` : ''}-${cond.slug}`
       if (sc.shot === 'saved') await shot(page, `${shotName}.png`)
       const resave = sc.resave ? await resaveMove(page, key, message, v) : null
+      // g1: 다시 저장 뒤 모습도 남긴다(1px 안팎으로 움직일 때 레이블이 헤더에 가리지 않았는지 사람이 스크린샷으로 본다)
+      if (sc.shot === 'saved' && resave && sc.resaveShot) await shot(page, `${shotName}-resave.png`)
       let typed = null
       if (sc.typed !== false) {
         await page.keyboard.type(arg.typed)
@@ -3825,8 +3867,14 @@ async function scenarioP03(origin) {
       const preText = `${pre.text}${env.readyText ? `, ${env.readyText}` : ''}`
       // 보여야 할 것: 사례가 정했으면 그것, 아니면 앱 배치 규칙(입력 위치는 늘, 레이블·오류 문구는 규칙상 한 화면에 들어갈 때)
       const needs = sc.needs ? sc.needs(v) : ['caret', ...(v.rule.labelFits ? ['label'] : []), ...(v.rule.errorFits ? ['error'] : [])]
-      const needOk = needs.every((part) => fieldPartVisible(v, part))
-      const align = alignCheck(v, calls ?? [])
+      // caretSlack(g1): 커서 줄 끝에 0.5px 대신 caretLineSlack(줄 높이가 소수 px이면 1px)을 허용한다. 앱과 이 스크립트가 커서 줄을 서로
+      // 다른 복제 칸으로 재 1px 가까이 어긋나므로(alignCheck 설명), 앱이 '아래끝이 넘치지 않음'으로 본 자리를 이 스크립트는 0.5px 넘게
+      // 밑으로 잴 수 있다(글자 110% 390x143 실측: 커서 줄 아래끝이 보이는 영역 아래끝 + 0.54)
+      const caretTol = sc.caretSlack ? caretLineSlack(v) : 0.5
+      const needOk = needs.every((part) => fieldPartVisible(v, part, part === 'caret' ? caretTol : 0.5))
+      // labelSlack(g1): 같은 측정 차 때문에 레이블~커서 줄이 한 화면과 caretLineSlack 안으로 차이 나면 앱이 레이블을 넣었는지 이 측정으로
+      // 가릴 수 없으므로 '정렬'은 두 해석 중 하나만 맞으면 된다(alignCheck 레이블 경계). 다른 사례는 0(예전 판정·출력 그대로)
+      const align = alignCheck(v, calls ?? [], { labelSlack: sc.labelSlack ? caretLineSlack(v) : 0 })
       const extra = sc.check ? sc.check(v, v0, calls ?? [], env) : null
       // 전제에 기대는 사례 판정(s4 레이블 맞춤·s5 움직이지 않음·z8 움직이지 않음)은 전제가 맞을 때만 센다. 준비가 어긋나 레이블이 이미
       // 보이거나 무엇이 가려져 있으면 맞는 앱도 그 판정을 어기므로, 그때는 나머지 판정만으로 미검증(맞음)·실패(틀림)를 가른다
@@ -3860,7 +3908,7 @@ async function scenarioP03(origin) {
       const text =
         `${cond.label} ${sc.key}${sc.variant ? `-${sc.variant}` : ''}(${sc.label}): 제출 직전 ${preText} → 전제 ${preOk} → ${submitText} → ` +
         `${LABELS[key]} 칸 포커스 ${v.focused}·오류 표시 ${v.invalid}, ` +
-        `보이는 영역 y ${v.viewTop}~${v.viewBottom}(scrollY ${v.scrollY}${zoomText}): ${fieldPartText(v, 'label')}, ${fieldPartText(v, 'caret')}` +
+        `보이는 영역 y ${v.viewTop}~${v.viewBottom}(scrollY ${v.scrollY}${zoomText}): ${fieldPartText(v, 'label')}, ${fieldPartText(v, 'caret', caretTol)}` +
         `${where}, ${fieldPartText(v, 'error')}; ${ruleText} 모두 보임=${needOk}; ${align.text}` +
         `${extra ? `; ${extra.text}${extraSkipped ? '(전제가 아니어서 이 판정은 세지 않음)' : ''}` : ''}${resave ? `; ${resave.text}` : ''}` +
         (typed
@@ -3873,6 +3921,8 @@ async function scenarioP03(origin) {
         const why = calls === null || resave?.measured === false ? '앱 스크롤 호출 기록이 없어' : '커서 줄 줄 상자와 거울 글자 상자가 어긋나'
         blocked(id, `${text} → ${why} 측정을 믿을 수 없음(미검증)`)
       } else expectThat(id, ok, text)
+      // g1이 높이들을 모아 경계 전제를 볼 때 쓴다(전제가 맞고 측정을 믿을 수 있어 실제로 시험한 높이만 센다)
+      return { tested: preOk && measured, v0, v, calls: calls ?? [] }
     } finally {
       await context.close().catch(() => {})
     }
@@ -3881,6 +3931,155 @@ async function scenarioP03(origin) {
     for (const slug of sc.conds) {
       await guard(id, () => runCaretCase(sc, caretConditions[slug]), `커서 줄 ${sc.key}${sc.variant ? `-${sc.variant}` : ''} ${slug}`)
     }
+  }
+
+  // 1-6. 일반 경로(확대 없음) 다시 저장: g1-frac-resave(팀장 5차 보정). 390 폭·휴대폰 흉내(MOBILE)·확대 없음, 브라우저 글자 크기 설정
+  //      흉내(page.addStyleTag로 html{font-size:110%}·117%·130%. 실제 설정 메뉴를 쓴 것이 아니다), 제목만 넣은 빈 가사·커서 0, 레이블 위끝을
+  //      헤더 아래끝 5px 위(헤더에 가려짐)에 두고 포커스 유지 흉내로 저장한다. 레이블~커서 줄이 한 화면과 1px 미만 차이인 높이에서
+  //      앱이 위끝 맞춤 자리를 바깥쪽 정수로 내리면(floor) 아래끝이 1px 미만 넘치고, 같은 상태에서 다시 저장하면 그 넘침을 고치려고 1px
+  //      더 움직였다(F16만 적용한 앱: 글자 110% 390x143에서 첫 저장 scrollY 343 → 다시 저장 344, 130% 390x168에서 407 → 408). 보정은 그때만
+  //      안쪽으로(ceil) 올려 레이블 위끝이 8px 여백 안으로 1px 미만 들어가게 둔다(헤더에 가리지 않음).
+  //      경계 높이는 앱의 식을 베끼지 않고 이 스크립트가 잰다. 같은 글자 크기·폭에 높이만 큰 390x900 폼에서 fieldView로 헤더 아래끝·레이블
+  //      위끝·커서 줄 아래끝을 재고, '레이블~커서 줄 = 한 화면(보이는 영역 아래끝 - (헤더 아래끝 + 8))'이 되는 높이 Hc = 헤더 아래끝 + 8 +
+  //      레이블~커서 줄을 구해 floor(Hc) - 1 ~ ceil(Hc) + 1 높이마다 저장한다(레이블과 첫 줄의 문서 안 자리는 화면 높이와 상관없다).
+  //      높이마다 보는 것: 1-4와 같은 판정(포커스·오류 표시·쓰기 0회·주소), 커서 줄 보임(caretSlack), '정렬'(labelSlack), 레이블(g1Label),
+  //      '다시 저장 이동 0'. 제출 직전 전제(g1Pre)가 다르면 미검증이다.
+  //      헛통과 방지 전제: 시험한 높이 중 적어도 하나는 제출 직전 fieldView로 잰 '레이블~커서 줄 - 한 화면'이 1px 미만(경계 상태)이어야
+  //      한다. 없으면(글꼴·브라우저가 달라 높이들이 경계를 비켜감 등) 높이별 줄이 다 맞아도 경계를 시험하지 못한 것이라 미검증이다.
+  //      글자 110%와 130%는 F16만 적용한 앱이 움직이던 높이(143·168)가 이 스크립트가 잰 Hc(143.6·167.8)의 아래·위 서로 다른 쪽이다.
+  //      117%는 경계 높이(152)에서 위끝 맞춤 양(-12.6px)의 소수부가 0.5보다 커, 보정의 안쪽 반올림(ceil, -12)을 가까운 정수(round, -13)로
+  //      바꾼 앱은 아래끝이 넘친 채 남아 다시 저장 때 1px 움직인다(실측: 첫 저장 scrollY 379 → 366, 다시 저장 → 367). 110%·130%는 그
+  //      양이 -13.1px라 ceil과 round가 같아 이 차이를 잡지 못한다.
+  //      '정렬'은 레이블을 지킬 범위에 넣을지를 이 스크립트가 잰 레이블~커서 줄로 정하는데, 앱은 다른 복제 칸으로 커서 줄을 재 두 값이
+  //      1px 가까이 어긋나고 그 부호도 글꼴마다 다르다(115% 390x149: 이 스크립트는 '한 화면에 들어감'(75.5 ≤ 75.6)으로 보는데 앱은
+  //      들어가지 않는다고 보아 움직이지 않았다). 그래서 g1은 '정렬'에 레이블 경계(labelSlack = caretLineSlack, 줄 높이가 소수 px이면 1px)를
+  //      써서, 레이블~커서 줄과 한 화면의 차가 그 폭 안이면 레이블을 넣은 해석과 뺀 해석 중 하나만 맞으면 되게 한다(alignCheck 설명.
+  //      레이블~커서 줄이 한 화면보다 길면 커서 줄이 우선이고 레이블은 헤더 밑에 남을 수 있다: 점검표 10절 X1-N2). 레이블 판정(g1Label)의
+  //      '움직이지 않음'도 같은 폭을 쓴다. 이렇게 하면 글꼴 지표가 다른 환경에서 경계 높이가 이 구간에 걸려도 맞는 앱을 실패로 적지 않는다
+  //      (글자 101~150%를 1%씩 훑은 실측: 이 처리가 없으면 맞는 앱이 13개 글꼴에서 '정렬' 실패, 있으면 0개. 앱 판단과 이 스크립트 측정이
+  //      어긋난 크기는 0.6px 이하였다).
+  //      글자 크기는 높이 4개씩 시간이 들어 이 셋만 쓴다
+  monitor.phase = 'P03-g1'
+  const G1_HIDE = 5
+  const G1_FONTS = [
+    { variant: 'font110', percent: 110, fontPx: 17.6 },
+    { variant: 'font117', percent: 117, fontPx: 18.72 },
+    { variant: 'font130', percent: 130, fontPx: 20.8 },
+  ]
+  /** g1 기하: 같은 글자 크기에 높이만 큰 390x900 폼에서 제목만 넣고 가사 칸 커서 0에 포커스를 둔(스크롤 없이) 뒤 잰 fieldView */
+  const g1Geometry = async (font) => {
+    const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW, viewport: { width: 390, height: 900 } })
+    try {
+      const page = await context.newPage()
+      await page.goto(`${origin}/`)
+      await waitList(page)
+      await openNewFromList(page)
+      await page.addStyleTag({ content: `html{font-size:${font.percent}%}` })
+      await waitFor(page, (px) => getComputedStyle(document.documentElement).fontSize === `${px}px`, font.fontPx, LIST_WAIT_MS)
+      await field(page, 'title').fill('제목')
+      await keepFocusAt(page, 0)
+      await waitViewSettled(page)
+      const v = await fieldView(page, 'lyrics', T.lyricsError)
+      if (!v.found) throw new Error('기하 폼에서 가사 칸·헤더를 찾지 못함')
+      return v
+    } finally {
+      await context.close().catch(() => {})
+    }
+  }
+  /** g1 전제(제출 직전): 확대 없음, 빈 가사·커서 0, 레이블 위끝이 헤더 아래끝보다 5±1px 위이고 아래끝은 헤더 아래끝 밑, 커서 줄 보임 */
+  const g1Pre = (v0) => {
+    const depth = v0.viewTop - v0.label.top
+    const plain = !v0.rule.movable && (v0.vv === null || Math.abs(v0.vv.scale - 1) < 0.01)
+    const ok =
+      plain &&
+      v0.value === '' &&
+      v0.caretCollapsed &&
+      v0.caretPos === 0 &&
+      Math.abs(depth - G1_HIDE) <= 1 &&
+      v0.label.bottom > v0.viewTop &&
+      fieldPartVisible(v0, 'caret')
+    return {
+      ok,
+      text:
+        `확대 없음 ${plain}(배율 ${r1(v0.vv?.scale)}), 빈 가사 ${v0.value === ''}·커서 ${v0.caretPos}, 레이블 ${r1(v0.label.top)}~${r1(v0.label.bottom)}` +
+        `(위끝이 헤더 아래끝 ${v0.headerBottom}보다 ${r1(depth)}px 위, ${G1_HIDE}±1이어야 함), ${fieldPartText(v0, 'caret')}(scrollY ${v0.scrollY})`,
+    }
+  }
+  /**
+   * g1 레이블 판정. 앱이 스크롤했으면(가려진 레이블을 드러내려 한 것) 레이블 위끝이 헤더 아래끝 + 8px에 ±1px로 와 헤더에 가리지 않아야
+   * 한다. 스크롤하지 않았으면 레이블~커서 줄이 한 화면보다 caretLineSlack(줄 높이가 소수 px이면 1px) 넘게 작지 않거나(앱 규칙상 레이블을
+   * 버려도 되는 경우. 이 폭은 앱과 이 스크립트의 커서 줄 측정 차이 몫으로 '정렬'의 레이블 경계와 같다) 레이블이 보여야 한다. 위끝 차·
+   * 아래끝 차와 경계 전제에 쓰는 '레이블~커서 줄 - 한 화면'을 함께 적는다
+   */
+  const g1Label = (v, v0, calls) => {
+    const dTop = v.label.top - (v.viewTop + REVEAL_GAP)
+    const dBottom = v.caret.bottom - v.viewBottom
+    const diff = v0.rule.labelSpan - v0.rule.room
+    const slack = caretLineSlack(v0)
+    const moved = calls.length > 0
+    const notHidden = v.label.top >= v.viewTop
+    const ok = moved ? notHidden && Math.abs(dTop) <= 1 : diff > -slack || fieldPartVisible(v, 'label')
+    return {
+      ok,
+      text:
+        `헤더 아래끝 ${v.headerBottom}·한 화면 ${r1(v.viewTop + REVEAL_GAP)}~${v.viewBottom}(${v.rule.room}px), 레이블 위끝 ${r1(v.label.top)}` +
+        `(위끝 차 ${r1(dTop)}px, 헤더에 가리지 않음 ${notHidden})·커서 줄 아래끝 ${r1(v.caret.bottom)}(아래끝 차 ${r1(dBottom)}px), ` +
+        `제출 직전 레이블~커서 줄 ${v0.rule.labelSpan} - 한 화면 ${v0.rule.room} = ${r1(diff)}px${Math.abs(diff) < 1 ? '(1px 미만: 경계)' : ''}, ` +
+        `첫 저장 scrollY ${v0.scrollY}→${v.scrollY}·앱 스크롤 호출 ${calls.length}회 → ` +
+        (moved
+          ? `레이블이 헤더 아래 8px에 ±1px로 옴=${ok}`
+          : `움직이지 않음: 레이블~커서 줄이 한 화면보다 ${slack}px 넘게 작지 않거나 레이블이 보임=${ok}`),
+    }
+  }
+  for (const font of G1_FONTS) {
+    const name = `g1-frac-resave-${font.variant}`
+    const geo = await guard(id, () => g1Geometry(font), `커서 줄 ${name} 기하(390x900)`)
+    if (!geo) continue
+    const Hc = geo.headerBottom + REVEAL_GAP + geo.rule.labelSpan
+    const heights = []
+    for (let h = Math.floor(Hc) - 1; h <= Math.ceil(Hc) + 1; h += 1) heights.push(h)
+    const sc = {
+      key: 'g1-frac-resave',
+      variant: font.variant,
+      label:
+        `브라우저 글자 크기 설정 흉내(html{font-size:${font.percent}%} 스타일을 넣음), 제목만·빈 가사·커서 0, ` +
+        `레이블 위끝을 헤더 아래끝 ${G1_HIDE}px 위에 둠, 포커스 유지 흉내`,
+      style: `html{font-size:${font.percent}%}`,
+      fontPx: font.fontPx,
+      submit: 'keep',
+      typed: false,
+      shot: 'saved',
+      resaveShot: true,
+      resave: true,
+      caretSlack: true,
+      labelSlack: true,
+      needs: () => ['caret'],
+      pre: g1Pre,
+      check: g1Label,
+      checkNeedsPremise: true,
+      async prepare(page) {
+        await field(page, 'title').fill('제목')
+        await keepFocusAt(page, 0)
+        await waitViewSettled(page)
+        const v = await fieldView(page, 'lyrics', T.lyricsError)
+        await page.evaluate((dy) => window.scrollBy(0, dy), Math.round(v.label.top - (v.viewTop - G1_HIDE)))
+      },
+    }
+    const tested = []
+    for (const h of heights) {
+      const cond = { slug: `390x${h}`, label: `390x${h}`, viewport: { width: 390, height: h }, font: null }
+      const r = await guard(id, () => runCaretCase(sc, cond), `커서 줄 ${name} ${cond.slug}`)
+      if (r && r.tested) tested.push({ h, span: r.v0.rule.labelSpan, room: r.v0.rule.room, diff: r.v0.rule.labelSpan - r.v0.rule.room })
+    }
+    const edge = tested.filter((t) => Math.abs(t.diff) < 1)
+    const text =
+      `글자 ${font.percent}% ${name} 경계 전제: 기하(390x900) 헤더 아래끝 ${geo.headerBottom}·레이블 위끝 ${geo.label.top}·커서 줄 아래끝 ` +
+      `${geo.caret.bottom} → 레이블~커서 줄 ${geo.rule.labelSpan} → Hc = ${geo.headerBottom} + ${REVEAL_GAP} + ${geo.rule.labelSpan} = ${r1(Hc)} → ` +
+      `높이 ${heights.join('·')}; 시험한 높이의 제출 직전 '레이블~커서 줄 - 한 화면'(fieldView) ` +
+      `${tested.map((t) => `${t.h}: ${t.span} - ${t.room} = ${r1(t.diff)}`).join(', ') || '없음'} → 1px 미만(경계 상태) 높이 ` +
+      `${edge.map((t) => t.h).join('·') || '없음'}`
+    if (edge.length > 0) expectThat(id, true, `${text} → 경계 상태를 시험함`)
+    else blocked(id, `${text} → 경계 상태 높이가 없어 앱이 1px 안팎에서 판단하는 경우를 시험하지 못함(미검증)`)
   }
 
   // 2. 이탈 확인: 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'
