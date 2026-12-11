@@ -16,17 +16,31 @@ const NEXT_STEP: Record<StorageErrorCode, string> = {
   'write-failed': '입력한 내용은 화면에 그대로 있어요. 다시 저장해 주세요.',
 }
 
-interface SongSaveFailureNoticeProps {
-  error: StorageErrorCode
-  /** 저장소(saveSong)가 돌려준 한국어 안내 */
-  message: string
+/**
+ * 곡 폼이 저장하지 못한 이유.
+ * - storage: 저장소(saveSong)가 쓰기를 거부했다. message는 저장소가 돌려준 한국어 안내다.
+ * - conflict: 수정 폼을 연 뒤 다른 탭이나 창에서 같은 칸을 다르게 고쳐 저장했다. 먼저 저장된 내용을 덮어쓰지 않도록 폼이
+ *   저장을 부르지 않았다(src/lib/songForm.ts의 planSongUpdate). fieldLabels는 겹친 칸의 레이블이다(폼 순서).
+ */
+export type SongSaveFailure =
+  | { kind: 'storage'; error: StorageErrorCode; message: string }
+  | { kind: 'conflict'; fieldLabels: readonly string[] }
+
+/** 충돌 안내 본문. 저장소를 거치지 않으므로 저장소 안내(message) 없이 이 문장만 보인다 */
+function conflictDetail(fieldLabels: readonly string[]): string {
+  return (
+    `이 화면을 연 뒤 다른 탭이나 창에서 같은 칸을 다르게 고쳐 저장했어요(겹친 칸: ${fieldLabels.join(', ')}). ` +
+    '먼저 저장된 내용을 덮어쓰지 않도록 저장하지 않았어요. ' +
+    '입력한 내용은 화면에 그대로 있으니 필요하면 복사해 두고, 곡을 다시 열어 바뀐 내용을 확인해 주세요.'
+  )
 }
 
 /**
- * 곡 저장(saveSong) 실패 안내. 실패했을 때만 렌더링한다(role="alert"라 나타나는 순간 보조기기가 읽는다).
+ * 곡 저장 실패 안내. 저장하지 못했을 때만 렌더링한다(role="alert"라 나타나는 순간 보조기기가 읽는다).
+ * 저장소 실패와 다른 탭과의 충돌이 같은 모양·같은 제목 줄을 쓴다. 둘 다 입력은 화면에 남고 저장값은 그대로다.
  * 같은 실패가 다시 나도 다시 읽히도록 곡 폼은 제출할 때마다 이 안내를 지웠다가 새로 그린다.
  */
-export default function SongSaveFailureNotice({ error, message }: SongSaveFailureNoticeProps) {
+export default function SongSaveFailureNotice({ failure }: { failure: SongSaveFailure }) {
   return (
     <div
       role="alert"
@@ -35,7 +49,13 @@ export default function SongSaveFailureNotice({ error, message }: SongSaveFailur
     >
       <p className="font-semibold text-red-100">저장하지 못했어요</p>
       <p className="mt-1 text-sm leading-relaxed text-red-100/85">
-        {message} {NEXT_STEP[error]}
+        {failure.kind === 'storage' ? (
+          <>
+            {failure.message} {NEXT_STEP[failure.error]}
+          </>
+        ) : (
+          conflictDetail(failure.fieldLabels)
+        )}
       </p>
     </div>
   )

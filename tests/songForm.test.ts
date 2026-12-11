@@ -2,6 +2,8 @@
  * 곡 추가·수정 폼 값 처리(src/lib/songForm.ts) 테스트 (vitest + jsdom).
  * QA 판정표 03(검증·이탈)의 입력 경우와 02(등록·수정)의 저장 규칙을 순수 함수로 확인하고,
  * jsdom localStorage의 실제 saveSong·toggleFavorite·deleteSong과 연결해 폼 값 → 저장값 왕복을 확인한다.
+ * 수정 폼을 연 뒤 다른 탭·창에서 같은 곡을 저장한 경우의 칸 단위 합치기(planSongUpdate)도 표로 확인한다. 다른 탭은 같은
+ * localStorage에 바로 쓰는 saveSong·toggleFavorite으로 흉내 낸다.
  * 화면 값은 jsdom의 실제 input·textarea에 넣었다가 읽어 만든다(input은 줄바꿈을 지우고, textarea는 CRLF·CR을 LF로 바꾼다).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,10 +12,11 @@ import {
   EMPTY_FORM_VALUES,
   formValuesFromSong,
   isFormDirty,
+  planSongUpdate,
   toSongInput,
   validateSongForm,
 } from '../src/lib/songForm.ts'
-import type { SongFormValues } from '../src/lib/songForm.ts'
+import type { FormField, SongFormValues } from '../src/lib/songForm.ts'
 import {
   deleteSong,
   getSongById,
@@ -600,5 +603,331 @@ describe('실제 저장소와 왕복(jsdom localStorage)', () => {
     expect(getSongs()).toHaveLength(countAfterDelete)
     expect(getSongs().some((song) => song.title === '지운 뒤 수정한 제목')).toBe(false)
     expect(getSongById(created.id)).toBeUndefined()
+  })
+})
+// ---------------------------------------------------------------------------
+// planSongUpdate: 수정 폼을 연 뒤 다른 탭·창에서 같은 곡을 저장한 경우
+// ---------------------------------------------------------------------------
+
+/** 수정 폼을 열 때 저장돼 있던 곡. 폼 초기값(formValuesFromSong)이 formValues()의 기본값과 같다 */
+const OPENED: Song = {
+  id: 'song-1',
+  title: '유리별',
+  artist: 'Haru',
+  tjNumber: '00123',
+  kyNumber: '00541',
+  lyrics: '첫 줄\n둘째 줄',
+  isFavorite: false,
+  createdAt: 1_000,
+  updatedAt: 2_000,
+}
+
+/** 칸마다 다른 탭이 저장한 값(theirs)과 이 폼에서 고친 값(mine). 폼을 열 때 값은 OPENED */
+const FIELD_EDITS: Record<FormField, { theirs: string; mine: string }> = {
+  title: { theirs: '다른 탭 제목', mine: '이 폼 제목' },
+  artist: { theirs: '다른 탭 가수', mine: '이 폼 가수' },
+  tjNumber: { theirs: '00777', mine: '00999' },
+  kyNumber: { theirs: '00888', mine: '00666' },
+  lyrics: { theirs: '다른 탭 가사\n둘째 줄', mine: '이 폼 가사\n둘째 줄' },
+}
+
+/** 다른 탭이 한 칸을 바꿔 저장한 뒤의 저장값(지운 번호는 저장소처럼 속성을 뺀다) */
+function storedWithField(field: FormField, value: string): Song {
+  const song: Song = { ...OPENED, updatedAt: 3_000 }
+  if ((field === 'tjNumber' || field === 'kyNumber') && value === '') delete song[field]
+  else song[field] = value
+  return song
+}
+
+interface MergeCase {
+  name: string
+  /** 그 칸의 화면 값: 폼을 열 때 그대로(base), 이 폼에서 고침(mine), 다른 탭과 같은 값으로 고침(theirs) */
+  screen: 'base' | 'mine' | 'theirs'
+  /** 그 칸의 저장값: 폼을 연 뒤 그대로(base), 다른 탭이 고침(theirs) */
+  stored: 'base' | 'theirs'
+  /** 저장값 유지(제목·가사는 저장값 원문, 가수·번호는 넣지 않음), 화면 값을 넣음, 충돌 */
+  expected: 'keep' | 'mine' | 'conflict'
+}
+
+// 설계 메모의 표: 이 폼이 안 바꿈 → 유지, 이 폼만 바꿈 → 화면 값, 양쪽이 같은 값 → 유지, 양쪽이 다른 값 → 충돌
+const MERGE_CASES: MergeCase[] = [
+  { name: '이 폼이 안 바꿈·저장값 그대로 → 저장값 유지', screen: 'base', stored: 'base', expected: 'keep' },
+  { name: '이 폼이 안 바꿈·다른 탭이 바꿈 → 저장값(다른 탭 값) 유지', screen: 'base', stored: 'theirs', expected: 'keep' },
+  { name: '이 폼만 바꿈 → 화면 값', screen: 'mine', stored: 'base', expected: 'mine' },
+  { name: '양쪽이 같은 값으로 바꿈 → 충돌 아님, 저장값 유지', screen: 'theirs', stored: 'theirs', expected: 'keep' },
+  { name: '양쪽이 다른 값으로 바꿈 → 충돌', screen: 'mine', stored: 'theirs', expected: 'conflict' },
+]
+
+describe('planSongUpdate: 저장 직전 저장값과 칸 단위로 합친다(수정 폼을 연 뒤 다른 탭·창에서 저장한 경우)', () => {
+  it.each(MERGE_CASES)('표: $name (다섯 칸 각각, 다른 칸은 그대로)', (c) => {
+    const base = formValuesFromSong(OPENED)
+    for (const field of FORM_FIELDS) {
+      const current = c.stored === 'base' ? OPENED : storedWithField(field, FIELD_EDITS[field].theirs)
+      const shown = c.screen === 'base' ? base[field] : FIELD_EDITS[field][c.screen]
+      const values: SongFormValues = { ...shownInForm(base), [field]: shown }
+      const plan = planSongUpdate(base, values, current, 'song-1')
+      if (c.expected === 'conflict') {
+        expect(plan, field).toStrictEqual({ ok: false, conflicts: [field] })
+        continue
+      }
+      // 제목·가사는 늘 저장값 원문이 기본이고, 가수·번호는 넣지 않는 것이 기본이다
+      const input: SongInput = { id: 'song-1', title: current.title, lyrics: current.lyrics }
+      if (c.expected === 'mine') input[field] = shown
+      expect(plan, field).toStrictEqual({ ok: true, input })
+    }
+  })
+
+  it('검수 순서: 다른 탭이 가사를 고쳐 저장한 뒤 이 폼에서 제목만 고치면 제목은 화면 값, 가사는 저장값 원문(가수·번호·별·시각은 넣지 않음)', () => {
+    const base = formValuesFromSong(OPENED)
+    const current: Song = { ...OPENED, lyrics: '다른 탭에서 고친 가사\r\n둘째 줄', updatedAt: 3_000 }
+    const values = { ...shownInForm(base), title: '이 폼에서 고친 제목' }
+
+    const plan = planSongUpdate(base, values, current, 'song-1')
+
+    expect(plan).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: '이 폼에서 고친 제목', lyrics: '다른 탭에서 고친 가사\r\n둘째 줄' },
+    })
+    if (!plan.ok) return
+    for (const key of ['artist', 'tjNumber', 'kyNumber', 'isFavorite', 'createdAt', 'updatedAt']) {
+      expect(key in plan.input, key).toBe(false)
+    }
+  })
+
+  it('칸마다 따로 판단한다: 다른 탭이 가수·가사를, 이 폼이 제목·TJ 번호를 고쳤으면 네 변경이 모두 들어간다', () => {
+    const base = formValuesFromSong(OPENED)
+    const current: Song = { ...OPENED, artist: '다른 탭 가수', lyrics: '다른 탭 가사', updatedAt: 3_000 }
+    const values = { ...shownInForm(base), title: '이 폼 제목', tjNumber: '00999' }
+
+    expect(planSongUpdate(base, values, current, 'song-1')).toStrictEqual({
+      ok: true,
+      // 가수는 넣지 않아 저장소가 다른 탭 값을 유지한다
+      input: { id: 'song-1', title: '이 폼 제목', tjNumber: '00999', lyrics: '다른 탭 가사' },
+    })
+  })
+
+  it('충돌한 칸은 모두, 폼 순서로 돌려준다(입력은 만들지 않는다)', () => {
+    const base = formValuesFromSong(OPENED)
+    // 다른 탭은 가사·제목·가수를, 이 폼은 가사·제목을 다르게 고치고 금영 번호를 고쳤다(가수·금영은 겹치지 않음)
+    const current: Song = { ...OPENED, lyrics: '다른 탭 가사', title: '다른 탭 제목', artist: '다른 탭 가수' }
+    const values = { ...shownInForm(base), lyrics: '이 폼 가사', title: '이 폼 제목', kyNumber: '00666' }
+    expect(planSongUpdate(base, values, current, 'song-1')).toStrictEqual({
+      ok: false,
+      conflicts: ['title', 'lyrics'],
+    })
+
+    // 다섯 칸이 모두 겹침
+    const theirs: Song = { ...OPENED }
+    const mine: SongFormValues = { ...shownInForm(base) }
+    for (const field of FORM_FIELDS) {
+      theirs[field] = FIELD_EDITS[field].theirs
+      mine[field] = FIELD_EDITS[field].mine
+    }
+    expect(planSongUpdate(base, mine, theirs, 'song-1')).toStrictEqual({
+      ok: false,
+      conflicts: ['title', 'artist', 'tjNumber', 'kyNumber', 'lyrics'],
+    })
+  })
+
+  it('줄바꿈 표기만 다른 저장값(가사의 CRLF·CR, 한 줄 칸에 든 줄바꿈)은 다른 탭이 바꾼 것으로 보지 않는다: 고친 칸은 화면 값, 안 고친 칸은 저장값 원문', () => {
+    const base = formValuesFromSong(OPENED)
+    // 폼을 열 때와 화면에 똑같이 보이는 저장값(다른 기기·다른 경로에서 쓴 원문 등)
+    const current: Song = { ...OPENED, title: '유리\r\n별', artist: 'Ha\nru', lyrics: '첫 줄\r\n둘째 줄' }
+    expect(shownInForm(formValuesFromSong(current))).toStrictEqual(shownInForm(base))
+
+    expect(
+      planSongUpdate(base, { ...shownInForm(base), artist: '새 가수', lyrics: '첫 줄\n고친 줄' }, current, 'song-1'),
+    ).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: '유리\r\n별', artist: '새 가수', lyrics: '첫 줄\n고친 줄' },
+    })
+    // 가사를 안 고쳤으면 저장값 원문(CRLF)이 그대로 간다
+    expect(planSongUpdate(base, { ...shownInForm(base), title: '새 제목' }, current, 'song-1')).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: '새 제목', lyrics: '첫 줄\r\n둘째 줄' },
+    })
+    // CR(옛 맥 줄바꿈)만 다른 가사도 같다
+    const crLyrics: Song = { ...OPENED, lyrics: '첫 줄\r둘째 줄' }
+    expect(planSongUpdate(base, { ...shownInForm(base), lyrics: '첫 줄\n고친 줄' }, crLyrics, 'song-1')).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: OPENED.title, lyrics: '첫 줄\n고친 줄' },
+    })
+  })
+
+  it('양쪽이 고친 값이 화면에서 같으면(한 줄 칸의 줄바꿈, 가사의 CRLF만 다름) 충돌이 아니고 저장값 원문을 그대로 둔다', () => {
+    const base = formValuesFromSong(OPENED)
+    const current: Song = { ...OPENED, title: '새\n제목', tjNumber: '00\r\n999', lyrics: '새 가사\r\n둘째 줄' }
+    // 화면: 같은 글을 입력했다(input은 줄바꿈을 지우고 textarea는 LF로 돌려준다)
+    const values = {
+      ...shownInForm(base),
+      title: shownInInput('새\n제목'),
+      tjNumber: shownInInput('00\r\n999'),
+      lyrics: shownInTextarea('새 가사\r\n둘째 줄'),
+    }
+    expect(values).toMatchObject({ title: '새제목', tjNumber: '00999', lyrics: '새 가사\n둘째 줄' })
+
+    expect(planSongUpdate(base, values, current, 'song-1')).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: '새\n제목', lyrics: '새 가사\r\n둘째 줄' },
+    })
+  })
+
+  it('지운 선택 칸: 이 폼만 지웠으면 ""를 넣고, 다른 탭만 지웠으면 넣지 않는다. 양쪽이 지웠으면 충돌이 아니고, 한쪽은 지우고 다른 쪽은 고쳤으면 충돌이다', () => {
+    const base = formValuesFromSong(OPENED)
+    // 이 폼만 지움(생략하면 저장소가 종전 값을 유지해 지운 값이 되살아난다)
+    expect(
+      planSongUpdate(base, { ...shownInForm(base), artist: '', tjNumber: '', kyNumber: '' }, OPENED, 'song-1'),
+    ).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: OPENED.title, artist: '', tjNumber: '', kyNumber: '', lyrics: OPENED.lyrics },
+    })
+
+    // 다른 탭만 지움: 저장소는 지운 가수를 "", 지운 번호는 속성 없이 저장한다
+    const cleared: Song = { ...OPENED, artist: '' }
+    delete cleared.tjNumber
+    expect(planSongUpdate(base, { ...shownInForm(base), title: '새 제목' }, cleared, 'song-1')).toStrictEqual({
+      ok: true,
+      input: { id: 'song-1', title: '새 제목', lyrics: OPENED.lyrics },
+    })
+    // 양쪽이 지움
+    expect(
+      planSongUpdate(base, { ...shownInForm(base), title: '새 제목', artist: '', tjNumber: '' }, cleared, 'song-1'),
+    ).toStrictEqual({ ok: true, input: { id: 'song-1', title: '새 제목', lyrics: OPENED.lyrics } })
+    // 한쪽은 지우고 다른 쪽은 고침
+    expect(planSongUpdate(base, { ...shownInForm(base), tjNumber: '00999' }, cleared, 'song-1')).toStrictEqual({
+      ok: false,
+      conflicts: ['tjNumber'],
+    })
+    expect(
+      planSongUpdate(base, { ...shownInForm(base), artist: '' }, { ...OPENED, artist: '다른 탭 가수' }, 'song-1'),
+    ).toStrictEqual({ ok: false, conflicts: ['artist'] })
+  })
+
+  it("editingId가 ''여도 그대로 수정 입력(id: '')을 만든다", () => {
+    const base = formValuesFromSong(OPENED)
+    const plan = planSongUpdate(base, { ...shownInForm(base), title: '새 제목' }, OPENED, '')
+    expect(plan).toStrictEqual({ ok: true, input: { id: '', title: '새 제목', lyrics: OPENED.lyrics } })
+    if (plan.ok) expect('id' in plan.input).toBe(true)
+  })
+
+  it('input에는 id와 폼 칸만 넣는다: 다른 탭이 별을 켜고 시각이 바뀌었어도 isFavorite·createdAt·updatedAt 키가 없다', () => {
+    const base = formValuesFromSong(OPENED)
+    const current: Song = { ...OPENED, isFavorite: true, createdAt: 500, updatedAt: 9_000 }
+    const values: SongFormValues = { title: '새 제목', artist: '새 가수', tjNumber: '1', kyNumber: '2', lyrics: '새 가사' }
+
+    const plan = planSongUpdate(base, values, current, 'song-1')
+
+    if (!plan.ok) throw new Error('충돌을 기대하지 않음')
+    expect(Object.keys(plan.input).sort()).toEqual(['artist', 'id', 'kyNumber', 'lyrics', 'title', 'tjNumber'])
+    for (const key of ['isFavorite', 'createdAt', 'updatedAt']) expect(key in plan.input, key).toBe(false)
+  })
+
+  it('입력 객체를 고치지 않는다', () => {
+    const base = Object.freeze(formValuesFromSong(OPENED))
+    const values = Object.freeze({ ...shownInForm(base), title: '새 제목', lyrics: '이 폼 가사' })
+    const current = Object.freeze({ ...OPENED, lyrics: '다른 탭 가사', artist: '다른 탭 가수' })
+    expect(() => planSongUpdate(base, values, current, 'song-1')).not.toThrow()
+    expect(base).toStrictEqual(formValuesFromSong(OPENED))
+    expect(values).toStrictEqual({ ...shownInForm(formValuesFromSong(OPENED)), title: '새 제목', lyrics: '이 폼 가사' })
+    expect(current).toStrictEqual({ ...OPENED, lyrics: '다른 탭 가사', artist: '다른 탭 가수' })
+  })
+})
+
+describe('실제 저장소와 왕복: 다른 탭이 먼저 저장한 뒤 이 폼 저장(getSongById → planSongUpdate → saveSong)', () => {
+  /** 수정 폼 저장 직전의 순서 그대로: 저장값을 읽어 합친 입력을 저장한다 */
+  function saveMerged(base: SongFormValues, values: SongFormValues, id: string): Song {
+    const current = getSongById(id)
+    if (!current) throw new Error('곡을 읽지 못했어요')
+    const plan = planSongUpdate(base, values, current, id)
+    if (!plan.ok) throw new Error(`충돌을 기대하지 않음: ${plan.conflicts.join(', ')}`)
+    return expectOk(saveSong(plan.input))
+  }
+
+  it('검수 순서: 다른 탭이 가사를 고쳐 저장하고 별을 켠 뒤, 먼저 열어 둔 폼에서 제목만 고쳐 저장하면 제목·가사·별이 모두 남고 createdAt 유지, updatedAt 증가', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const created = expectOk(saveSong(toSongInput(formValues(), EMPTY_FORM_VALUES)))
+    // 이 폼(탭 A)과 다른 탭(탭 B)이 같은 곡의 수정 폼을 연다
+    const baseA = formValuesFromSong(created)
+    const baseB = formValuesFromSong(created)
+
+    // 탭 B: 가사를 고쳐 저장하고 별을 켠다
+    vi.setSystemTime(2_000)
+    const lyricsB = '다른 탭에서 고친 가사\n둘째 줄'
+    saveMerged(baseB, { ...shownInForm(baseB), lyrics: lyricsB }, created.id)
+    vi.setSystemTime(2_500)
+    const favorite = expectOk(toggleFavorite(created.id))
+    expect(favorite).toMatchObject({ lyrics: lyricsB, isFavorite: true })
+    const songCount = getSongs().length
+
+    // 탭 A: 처음 연 화면에서 제목만 고쳐 저장한다
+    vi.setSystemTime(3_000)
+    const edited = saveMerged(baseA, { ...shownInForm(baseA), title: '이 폼에서 고친 제목' }, created.id)
+
+    expect(edited).toMatchObject({
+      id: created.id,
+      title: '이 폼에서 고친 제목',
+      artist: 'Haru',
+      tjNumber: '00123',
+      kyNumber: '00541',
+      lyrics: lyricsB,
+      isFavorite: true,
+      createdAt: 1_000,
+      updatedAt: 3_000,
+    })
+    expect(edited.updatedAt).toBeGreaterThan(favorite.updatedAt)
+    const stored = readStoredSongs().find((song) => song.id === created.id)
+    expect(stored).toMatchObject({ title: '이 폼에서 고친 제목', lyrics: lyricsB, isFavorite: true, createdAt: 1_000 })
+    expect(getSongs()).toHaveLength(songCount)
+  })
+
+  it('이 폼이 지운 가수·TJ 번호는 지워지고, 다른 탭이 고친 가사는 남는다', () => {
+    const created = expectOk(saveSong(toSongInput(formValues(), EMPTY_FORM_VALUES)))
+    const base = formValuesFromSong(created)
+    expectOk(saveSong({ id: created.id, title: created.title, lyrics: '다른 탭 가사' }))
+
+    const edited = saveMerged(base, { ...shownInForm(base), artist: '', tjNumber: '' }, created.id)
+
+    expect(edited).toMatchObject({ artist: '', kyNumber: '00541', lyrics: '다른 탭 가사' })
+    expect('tjNumber' in edited).toBe(false)
+    const stored = readStoredSongs().find((song) => song.id === created.id)
+    expect(stored?.artist).toBe('')
+    expect(Object.keys(stored ?? {})).not.toContain('tjNumber')
+  })
+
+  it('다른 탭이 지운 금영 번호는 이 폼이 제목만 고쳐 저장해도 되살아나지 않는다', () => {
+    const created = expectOk(saveSong(toSongInput(formValues(), EMPTY_FORM_VALUES)))
+    const base = formValuesFromSong(created)
+    expectOk(saveSong({ id: created.id, title: created.title, kyNumber: '', lyrics: created.lyrics }))
+    expect('kyNumber' in (getSongById(created.id) ?? {})).toBe(false)
+
+    const edited = saveMerged(base, { ...shownInForm(base), title: '새 제목' }, created.id)
+
+    expect(edited).toMatchObject({ title: '새 제목', tjNumber: '00123' })
+    expect('kyNumber' in edited).toBe(false)
+    const stored = readStoredSongs().find((song) => song.id === created.id)
+    expect(Object.keys(stored ?? {})).not.toContain('kyNumber')
+  })
+
+  it('다른 탭이 가수만 고친 CRLF 가사 곡의 제목을 이 폼에서 고치면 가사 원문(CRLF·CR)이 바이트 그대로 남는다', () => {
+    const song: Song = {
+      id: 'crlf',
+      title: '원래 제목',
+      artist: '원래 가수',
+      lyrics: CRLF_LYRICS,
+      isFavorite: false,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    putSongs([song])
+    const base = formValuesFromSong(song)
+    expectOk(saveSong({ id: 'crlf', title: song.title, artist: '다른 탭 가수', lyrics: song.lyrics }))
+
+    saveMerged(base, { ...shownInForm(base), title: '바뀐 제목' }, 'crlf')
+
+    const [stored] = readStoredSongs()
+    expect(stored).toMatchObject({ title: '바뀐 제목', artist: '다른 탭 가수' })
+    expect(stored.lyrics).toBe(CRLF_LYRICS)
+    expect(localStorage.getItem(SONGS_KEY)).toContain(JSON.stringify(CRLF_LYRICS))
   })
 })

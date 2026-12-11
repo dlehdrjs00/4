@@ -26,7 +26,11 @@ export const EMPTY_FORM_VALUES: Readonly<SongFormValues> = Object.freeze({
   lyrics: '',
 })
 
-const FORM_FIELDS: readonly (keyof SongFormValues)[] = [
+/** 폼 필드 이름 */
+export type FormField = keyof SongFormValues
+
+/** 폼 필드 순서(화면 위에서 아래로). 충돌한 칸도 이 순서로 돌려준다(planSongUpdate) */
+const FORM_FIELDS: readonly FormField[] = [
   'title',
   'artist',
   'tjNumber',
@@ -89,8 +93,12 @@ export function isFormDirty(initial: SongFormValues, current: SongFormValues): b
 
 /**
  * 폼 값을 saveSong 입력으로 바꾼다. 값은 트림하지 않고 원문 그대로 넘긴다(빈 가수·번호 정규화는 저장소가 한다).
+ * 곡 폼은 아래 두 경우에만 쓴다. 저장 직전에 그 곡을 읽은 수정 저장은 planSongUpdate로 만든다(폼을 연 뒤 다른 탭이나
+ * 창에서 저장한 값과 칸 단위로 합친다. 이 함수는 폼을 연 시점 값만 보므로 그 변경을 되돌린다).
  * - 신규(editingId 없음): 다섯 필드를 그대로 넘긴다. id가 없으므로 saveSong이 새 곡을 만든다.
- * - 수정: 원래 ID와 다섯 필드를 모두 넘긴다.
+ * - 수정인데 저장 직전에 그 곡을 읽지 못함(다른 탭에서 삭제됐거나 저장값이 손상·접근 불가, getSongById가 undefined):
+ *   원래 ID와 다섯 필드를 모두 넘겨 saveSong이 not-found·corrupted·unavailable로 거부하게 한다(새 곡을 만들지 않고
+ *   저장값을 건드리지 않는다). 합칠 저장값이 없으므로 폼을 연 시점 값(initial)을 기준으로 만든다.
  *   - 화면에서 바뀌지 않은 필드는 초기값 원문을 넘긴다. textarea는 CRLF를 LF로 바꿔 돌려주므로 현재 값을 넘기면
  *     제목만 고쳐도 저장된 가사 원문이 바뀐다.
  *   - 지운 선택 필드는 ''를 넘긴다. saveSong은 수정 입력에서 생략한 필드를 종전 값으로 유지하므로,
@@ -119,4 +127,49 @@ export function toSongInput(
     kyNumber: pick('kyNumber'),
     lyrics: pick('lyrics'),
   }
+}
+
+/** 수정 저장 계획: 저장할 입력, 또는 양쪽에서 다르게 고친 칸(폼 필드 순서) */
+export type SongUpdatePlan = { ok: true; input: SongInput } | { ok: false; conflicts: FormField[] }
+
+/**
+ * 수정 폼의 저장 입력을 저장 직전의 저장값(current)과 칸 단위로 합쳐 만든다. 폼을 연 뒤 다른 탭이나 창에서 같은 곡을 저장했어도
+ * 이 폼이 바꾸지 않은 칸의 그 변경을 지우지 않는다. 같은 칸을 양쪽에서 다르게 고쳤으면 어느 쪽도 고르지 않고 충돌로 돌려준다
+ * (먼저 저장된 값을 조용히 덮어쓰지도, 이 폼의 입력을 조용히 버리지도 않는다).
+ * - base: 폼을 연 시점 값(formValuesFromSong(그때의 곡)), values: 지금 화면 값, current: 저장 직전에 읽은 곡,
+ *   editingId: 경로의 곡 ID.
+ * - 바뀌었는지는 모든 비교에서 isFormDirty와 같은 기준(그 칸의 입력 요소에 똑같이 보이는지)으로 본다. 그래서 줄바꿈 표기만 다른
+ *   저장값(CRLF와 LF, 한 줄 칸에 든 줄바꿈)은 바뀐 것으로 보지 않는다. 사용자는 그 차이를 화면에서 볼 수도 고칠 수도 없다.
+ * - 칸마다(theirs = formValuesFromSong(current)):
+ *   - 이 폼이 안 바꿈(base와 values가 화면에 같음): 저장값을 그대로 둔다. 제목·가사는 current 원문을 넣고(SongInput에서 빠뜨릴 수
+ *     없다), 가수·번호는 넣지 않는다(saveSong 수정은 생략한 칸을 지금 저장값으로 유지한다). 다른 탭의 변경과 저장된 CRLF 원문이
+ *     그대로 남는다.
+ *   - 이 폼만 바꿈(저장값은 폼을 연 뒤 화면에 같음): 화면 값 원문을 넣는다. 지운 가수·번호는 ''(생략하면 되살아난다).
+ *   - 양쪽이 바꿨고 화면에 같은 값: 충돌이 아니다. 저장값을 그대로 둔다(제목·가사는 current 원문, 가수·번호는 넣지 않음).
+ *   - 양쪽이 바꿨고 값이 다름: 충돌. conflicts에 넣고 입력은 만들지 않는다.
+ * - input에는 id(editingId 그대로. ''여도 수정이라 저장소가 not-found로 거부한다)와 위 칸만 넣는다. isFavorite·createdAt·updatedAt은
+ *   넣지 않는다(폼을 연 뒤 바뀐 별을 덮지 않도록 별은 저장소가 지금 값을 유지하고, 시각도 저장소가 처리한다).
+ * 입력 객체를 고치지 않는다.
+ */
+export function planSongUpdate(
+  base: SongFormValues,
+  values: SongFormValues,
+  current: Song,
+  editingId: string,
+): SongUpdatePlan {
+  const theirs = formValuesFromSong(current)
+  const input: SongInput = { id: editingId, title: current.title, lyrics: current.lyrics }
+  const conflicts: FormField[] = []
+  for (const field of FORM_FIELDS) {
+    // 이 폼이 안 바꿨으면 저장값을 그대로 둔다
+    if (sameOnScreen(field, base[field], values[field])) continue
+    if (sameOnScreen(field, base[field], theirs[field])) {
+      // 이 폼만 바꿨다
+      input[field] = values[field]
+    } else if (!sameOnScreen(field, theirs[field], values[field])) {
+      // 양쪽이 다르게 바꿨다(같은 값으로 바꿨으면 저장값을 그대로 둔다)
+      conflicts.push(field)
+    }
+  }
+  return conflicts.length === 0 ? { ok: true, input } : { ok: false, conflicts }
 }

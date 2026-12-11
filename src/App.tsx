@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useRoute } from './router.ts'
+import { useRoute, useRouteEntryIdx } from './router.ts'
 import { useGhostClickGuard } from './useGhostClickGuard.ts'
 import { EMPTY_FILTER } from './lib/songFilter.ts'
 import type { SongFilter } from './lib/songFilter.ts'
@@ -13,6 +13,8 @@ import SongFormPage from './pages/SongFormPage.tsx'
  */
 export default function App() {
   const route = useRoute()
+  // 화면이 보여 주는 기록 항목의 순번. 같은 주소라도 다른 기록 항목이면 다르다(아래 폼 key에 쓴다)
+  const entryIdx = useRouteEntryIdx()
 
   // 화면을 바꾸는 버튼을 빠르게 두 번 눌렀을 때 두 번째 입력이 바뀐 화면의 다른 버튼을 누르지 않게 한다
   // (저장 더블 탭 → 새 곡 뷰어의 '곡 삭제' 등). 이유와 기준은 useGhostClickGuard 참고
@@ -37,17 +39,22 @@ export default function App() {
       ? 'w-full max-w-md mx-auto min-h-dvh h-dvh overflow-hidden'
       : 'w-full max-w-md mx-auto min-h-dvh'
 
-  // key: 다른 곡·다른 폼으로 바뀌면 새로 마운트해 그 곡의 값으로 다시 읽고, 폼 입력·이탈 확인 상태도 새로 시작한다
+  // key: 다른 곡·다른 폼으로 바뀌면 새로 마운트해 그 곡의 값으로 다시 읽고, 폼 입력·이탈 확인 상태도 새로 시작한다.
+  // 폼 key에는 기록 항목 순번도 넣는다. 같은 주소의 다른 기록 항목(기록 목록에서 고른 앞선 '#/new' 등)에 도착해도
+  // 그 항목의 폼으로 새로 시작해야 하기 때문이다(신규는 빈 값, 수정은 그때 저장된 곡). 경로만 넣으면 폼이 그대로 쓰여
+  // '나가기'로 버린 초안이 보이고, 그때 꺼진 이탈 확인(useLeaveGuard의 disarm)이 남아 그곳에서 쓴 새 초안이 뒤로가기
+  // 한 번에 확인 없이 사라진다. 막은 이동('머무르기')과 같은 주소 다시 열기는 순번이 그대로라 초안이 남는다.
+  // 뷰어·목록은 항목마다 새로 시작할 초안이 없어 순번을 넣지 않는다
   let page
   switch (route.name) {
     case 'song':
       page = <SongViewerPage key={route.songId} songId={route.songId} />
       break
     case 'new':
-      page = <SongFormPage key="new" mode="new" />
+      page = <SongFormPage key={`new@${entryIdx}`} mode="new" />
       break
     case 'edit':
-      page = <SongFormPage key={`edit:${route.songId}`} mode="edit" songId={route.songId} />
+      page = <SongFormPage key={`edit:${route.songId}@${entryIdx}`} mode="edit" songId={route.songId} />
       break
     case 'list':
       page = <SongListPage focusSongId={lastSongId} filter={filter} onFilterChange={setFilter} />

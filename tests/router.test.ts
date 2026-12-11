@@ -9,7 +9,7 @@
  * - 라우터는 모듈 상태(확정 항목·차단)를 가지므로 히스토리 테스트마다 모듈을 새로 불러온다(vi.resetModules).
  *   jsdom의 세션 히스토리는 테스트 사이에 이어지므로 각 테스트는 표지 항목과 state 없는 목록 항목을 쌓고 시작한다.
  */
-import { act, createElement } from 'react'
+import { Fragment, act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -645,6 +645,188 @@ describe('히스토리 이동', () => {
       window.history.replaceState({ idx: 0 }, '', songHash('z'))
       await run(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
       expect(lastRoute()).toEqual({ name: 'song', songId: 'z' })
+    })
+  })
+
+  // 같은 해시라도 순번이 다르면 다른 기록 항목이다. useRoute는 해시만 비교하므로, 화면이 같은 주소의 다른 항목으로 바뀐 것을
+  // 알아야 하는 폼(App의 key)은 순번을 따로 구독한다. 아래 시험은 경로(Probe)와 순번(IdxProbe)을 다른 컴포넌트로 구독해
+  // 각자 다시 렌더링된 횟수를 센다
+  describe('확정 항목 순번(useRouteEntryIdx)', () => {
+    /** useRouteEntryIdx가 렌더링한 순번(렌더링할 때마다 하나씩 쌓인다) */
+    let idxRenders: number[] = []
+
+    function IdxProbe(props: { pass: number }) {
+      void props.pass
+      idxRenders.push(router.useRouteEntryIdx())
+      return null
+    }
+
+    function probes(pass: number) {
+      return createElement(Fragment, null, createElement(Probe, { pass }), createElement(IdxProbe, { pass }))
+    }
+
+    /** 경로와 순번을 따로 구독하는 두 컴포넌트를 마운트한다(App이 둘 다 구독한다) */
+    async function mountProbes(): Promise<void> {
+      const element = document.createElement('div')
+      document.body.append(element)
+      container = element
+      const created = createRoot(element)
+      root = created
+      await act(async () => {
+        created.render(probes(0))
+      })
+    }
+
+    /** 알림 없이 두 컴포넌트를 강제로 다시 렌더링한다(그때의 스냅샷을 다시 읽는다) */
+    async function rerenderProbes(pass: number): Promise<void> {
+      const mounted = root
+      if (!mounted) throw new Error('mountProbes() 먼저')
+      await act(async () => {
+        mounted.render(probes(pass))
+      })
+    }
+
+    /** 주소창에 다른 주소를 넣어 연 것처럼 state 없는 새 항목을 쌓고, 브라우저처럼 popstate·hashchange를 보낸다 */
+    async function openAddress(hash: string): Promise<void> {
+      await run(() => {
+        window.history.pushState(null, '', hash)
+        window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+        window.dispatchEvent(new HashChangeEvent('hashchange'))
+      })
+    }
+
+    /** 목록(순번 0) → 곡 추가(1) → 주소 '#/' 열기(2) → 곡 추가(3). 기록에 서로 다른 '#/new' 항목이 둘 생긴다 */
+    async function stackTwoNewEntries(): Promise<void> {
+      await run(() => router.openNewSong())
+      await openAddress(LIST_HASH)
+      expect(window.history.state).toEqual({ idx: 2 })
+      await run(() => router.openNewSong())
+      expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 3, fromList: true } })
+    }
+
+    function browserIdx(): unknown {
+      const state: unknown = window.history.state
+      return typeof state === 'object' && state !== null ? (state as { idx?: unknown }).idx : undefined
+    }
+
+    beforeEach(() => {
+      idxRenders = []
+    })
+
+    it('앱 이동: 항목을 쌓으면(push) 순번이 1 늘어 다시 렌더링하고, 현재 항목의 주소만 바꾸면(replace) 순번이 그대로라 다시 렌더링하지 않는다', async () => {
+      await mountProbes()
+      expect(idxRenders).toEqual([0])
+
+      await run(() => router.openNewSong())
+      expect(idxRenders).toEqual([0, 1])
+
+      // 신규 저장 뒤 폼 항목을 새 곡 뷰어 주소로 바꾼다. 경로는 다시 렌더링하지만 순번은 그대로다
+      const routeCount = renders.length
+      await run(() => router.finishNewSave('x'))
+      expect(snapshot()).toMatchObject({ hash: songHash('x'), state: { idx: 1, fromList: true } })
+      expect(renders).toHaveLength(routeCount + 1)
+      expect(idxRenders).toEqual([0, 1])
+
+      await run(() => router.openEditFromViewer('x'))
+      expect(idxRenders).toEqual([0, 1, 2])
+    })
+
+    it('같은 해시의 다른 기록 항목을 받아들이면 경로(useRoute)는 다시 렌더링하지 않아도 새 순번으로 한 번 다시 렌더링한다', async () => {
+      await mountProbes()
+      await stackTwoNewEntries()
+      expect(idxRenders.at(-1)).toBe(3)
+      const routeCount = renders.length
+      const idxCount = idxRenders.length
+
+      // 기록 목록에서 첫 번째 '#/new'를 고른 이동(두 칸 뒤로)
+      window.history.go(-2)
+      await settle()
+      expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+      expect(idxRenders.slice(idxCount)).toEqual([1])
+      // 해시가 같으므로 useRoute는 그대로다(그래서 순번을 따로 구독한다)
+      expect(renders).toHaveLength(routeCount)
+      expect(lastRoute()).toEqual({ name: 'new' })
+
+      window.history.go(2)
+      await settle()
+      expect(idxRenders.slice(idxCount)).toEqual([1, 3])
+      expect(renders).toHaveLength(routeCount)
+    })
+
+    it('막은 이동과 그 되돌리기 동안에는 다시 렌더링하지 않고(머무르기), proceed로 같은 해시의 그 항목에 도착하면 새 순번으로 다시 렌더링한다', async () => {
+      await mountProbes()
+      await stackTwoNewEntries()
+      const before = snapshot()
+      const { proceeds } = installBlocker()
+      const routeCount = renders.length
+      const idxCount = idxRenders.length
+
+      window.history.go(-2)
+      // 막은 이동이 도착해 되돌리기를 시작한 순간(브라우저는 첫 번째 '#/new', 순번 1)까지만 진행한다
+      for (let i = 0; i < 6 && browserIdx() !== 1; i += 1) {
+        await act(async () => {
+          await new Promise<void>((resolve) => setImmediate(resolve))
+        })
+      }
+      expect(browserIdx()).toBe(1)
+      expect(idxRenders).toHaveLength(idxCount)
+      // 이 순간 다른 이유로 다시 렌더링돼도 순번은 확정 항목(3) 그대로다(history.state를 따르지 않는다)
+      await rerenderProbes(1)
+      expect(idxRenders.at(-1)).toBe(3)
+      const afterRerender = idxRenders.length
+
+      await settle()
+      expect(proceeds).toHaveLength(1)
+      // 머무르기: proceed를 부르지 않으면 주소·state·길이와 순번이 처음 그대로다
+      expect(snapshot()).toEqual(before)
+      expect(idxRenders).toHaveLength(afterRerender)
+      expect(renders).toHaveLength(routeCount + 1)
+
+      // 다시 막혀도 같다
+      window.history.go(-2)
+      await settle()
+      expect(proceeds).toHaveLength(2)
+      expect(snapshot()).toEqual(before)
+      expect(idxRenders).toHaveLength(afterRerender)
+
+      // 나가기: 원래 가려던 첫 번째 '#/new'에 도착하면 새 순번으로 한 번 다시 렌더링한다(경로는 그대로)
+      await run(() => proceeds[1]())
+      await settle()
+      expect(snapshot()).toEqual({ hash: NEW_HASH, state: { idx: 1, fromList: true }, length: before.length })
+      expect(idxRenders.slice(afterRerender)).toEqual([1])
+      expect(renders).toHaveLength(routeCount + 1)
+    })
+
+    // 같은 주소 다시 열기는 세 모양으로 흉내 낸다(실제 주소창 입력은 미검증).
+    // - replace: 현재 항목이 같은 해시의 state 없는 항목으로 바뀜. router.ts syncWithBrowser의 같은 주소 분기 주석이 적은 모양이다
+    //   (아래 두 CDP 흉내에서는 이 모양이 나오지 않았다)
+    // - push: 같은 해시의 state 없는 새 항목이 쌓임. 헤드리스 Chromium에서 CDP Page.navigate(transitionType typed)로 같은 주소를
+    //   다시 열면 이렇게 된다(docs/release-checklist.md 10절 R3-3). 라우터는 같은 순번을 붙여 같은 항목으로 본다(알려진 예외)
+    // - event: 항목 수·history.state는 그대로이고 state가 null인 popstate만 옴. 같은 흉내에서 transitionType address_bar로 보냈을 때의 모양
+    // replace·push는 라우터가 순번·표시를 다시 붙이고, event는 이미 확정 항목이라 아무것도 하지 않는다
+    it.each([
+      { how: '현재 항목이 state 없이 바뀜', kind: 'replace' },
+      { how: '같은 해시 새 항목, R3-3 예외', kind: 'push' },
+      { how: 'popstate만, 항목 그대로', kind: 'event' },
+    ])('같은 주소 다시 열기($how)는 같은 항목으로 보고 다시 렌더링하지 않는다(주소·state는 확정 항목 그대로)', async ({ kind }) => {
+      await mountProbes()
+      await run(() => router.openNewSong())
+      const { proceeds } = installBlocker()
+      const length = window.history.length
+      const routeCount = renders.length
+      const idxCount = idxRenders.length
+
+      await run(() => {
+        if (kind === 'push') window.history.pushState(null, '', NEW_HASH)
+        if (kind === 'replace') window.history.replaceState(null, '')
+        window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+      })
+      await settle()
+
+      expect(snapshot()).toEqual({ hash: NEW_HASH, state: { idx: 1, fromList: true }, length: length + (kind === 'push' ? 1 : 0) })
+      expect(proceeds).toHaveLength(0)
+      expect(idxRenders).toHaveLength(idxCount)
+      expect(renders).toHaveLength(routeCount)
     })
   })
 })

@@ -18,6 +18,10 @@
  *
  * 화면이 보여 주는 경로는 location.hash가 아니라 이 모듈이 '확정한' 항목이다. 작성 중인 폼이 이탈을 막는 동안
  * 브라우저 이동이 오면 화면을 바꾸지 않고 주소를 원래 항목으로 되돌린 뒤 폼에 알린다(setNavigationBlocker).
+ *
+ * 항목은 해시와 순번으로 가린다. 같은 해시라도 순번이 다르면 다른 기록 항목이다(목록 → 곡 추가 → 주소 '#/' 열기 →
+ * 곡 추가로 생긴 '#/new' 두 개 등). 화면은 경로를 useRoute로, 확정 항목의 순번을 useRouteEntryIdx로 구독하고,
+ * 작성 중인 폼은 순번을 key에 넣어 다른 기록 항목에 도착하면 새로 시작한다(App.tsx).
  */
 import { useMemo, useSyncExternalStore } from 'react'
 
@@ -380,6 +384,27 @@ function getHashSnapshot(): string {
 export function useRoute(): Route {
   const hash = useSyncExternalStore(subscribe, getHashSnapshot)
   return useMemo(() => parseHash(hash), [hash])
+}
+
+function getEntryIdxSnapshot(): number {
+  return getConfirmed().idx
+}
+
+/**
+ * 화면이 보여 주는(앱이 확정한) 기록 항목의 순번. 확정 항목이 순번이 다른 항목으로 바뀌면 다시 렌더링한다.
+ *
+ * 왜 필요한가: useRoute는 해시만 비교하므로, 같은 해시의 다른 기록 항목(기록 목록에서 고른 앞선 '#/new' 등)으로
+ * 확정이 바뀌어도 다시 렌더링하지 않는다. 그러면 경로만으로 key를 만든 폼이 그대로 쓰여, '나가기'로 떠나기로 한
+ * 초안과 꺼진 이탈 확인이 도착한 항목에 남는다(그곳에서 쓴 새 초안이 뒤로가기 한 번에 확인 없이 사라진다).
+ * 항목마다 새로 시작해야 하는 화면은 이 순번을 key에 넣는다(App.tsx의 폼).
+ * - 막은 이동('머무르기')과 그 되돌리기는 확정 항목을 바꾸지 않으므로(구독자에게 알리지 않는다) 그대로다.
+ * - 같은 해시의 state 없는 항목(같은 주소 다시 열기 등)은 확정 항목의 순번·표시를 다시 붙일 뿐이므로 그대로다
+ *   (그런 항목이 새로 쌓인 경우는 docs/release-checklist.md 10절 R3-3의 알려진 예외).
+ * - 앱 이동: 항목을 쌓으면(pushState) 1 늘고, 현재 항목의 주소만 바꾸면(replaceState) 그대로다.
+ * useRoute의 계약(해시가 바뀔 때만 다시 렌더링)은 그대로 두고 따로 구독한다.
+ */
+export function useRouteEntryIdx(): number {
+  return useSyncExternalStore(subscribe, getEntryIdxSnapshot)
 }
 
 // ---------------------------------------------------------------------------

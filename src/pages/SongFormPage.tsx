@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { getSongById, getSongLoadStatus, saveSong } from '../storage/songStorage.ts'
 import type { SongLoadStatus } from '../storage/songStorage.ts'
-import type { StorageErrorCode } from '../types/song.ts'
+import type { SongInput } from '../types/song.ts'
 import { finishEditSave, finishNewSave, goBackToList, leaveForm } from '../router.ts'
 import type { FormRoute } from '../router.ts'
 import { useDocumentTitle } from '../documentTitle.ts'
@@ -13,6 +13,7 @@ import {
   EMPTY_FORM_VALUES,
   formValuesFromSong,
   isFormDirty,
+  planSongUpdate,
   toSongInput,
   validateSongForm,
 } from '../lib/songForm.ts'
@@ -20,6 +21,7 @@ import type { SongFormErrors, SongFormValues } from '../lib/songForm.ts'
 import LoadProblemNotice from '../components/LoadProblemNotice.tsx'
 import SongFormField from '../components/SongFormField.tsx'
 import SongSaveFailureNotice from '../components/SongSaveFailureNotice.tsx'
+import type { SongSaveFailure } from '../components/SongSaveFailureNotice.tsx'
 
 /** 신규면 mode 'new', 수정이면 mode 'edit'와 곡 ID */
 export type SongFormPageProps = { mode: 'new' } | { mode: 'edit'; songId: string }
@@ -42,7 +44,7 @@ type UnavailableEntry = Exclude<EntryState, { kind: 'form' }>
 function readEntryState(props: SongFormPageProps): EntryState {
   if (props.mode === 'edit') {
     const song = getSongById(props.songId)
-    // 폼을 연 시점의 원문 그대로(트림·줄바꿈 정규화 없음). 변경 판정과 제출값이 이 값을 기준으로 삼는다
+    // 폼을 연 시점의 원문 그대로(트림·줄바꿈 정규화 없음). 변경 판정과, 저장할 때 이 폼이 바꾼 칸을 가리는 기준이다
     if (song) return { kind: 'form', initial: formValuesFromSong(song) }
   }
   const status = getSongLoadStatus()
@@ -52,7 +54,7 @@ function readEntryState(props: SongFormPageProps): EntryState {
 
 /**
  * 곡 추가·수정 화면. 등록과 수정이 같은 폼·같은 검사(src/lib/songForm.ts)를 쓴다.
- * App이 경로별 key('new', 'edit:<ID>')를 주므로 경로가 바뀌면 새로 마운트되고, 들어올 때 저장소를 한 번 읽는다.
+ * App이 폼에 key를 주므로(src/App.tsx) 경로나 기록 항목이 바뀌면 새로 마운트되고, 들어올 때 저장소를 한 번 읽는다.
  */
 export default function SongFormPage(props: SongFormPageProps) {
   const pageTitle = props.mode === 'new' ? '곡 추가' : '곡 수정'
@@ -119,9 +121,16 @@ function SongFormUnavailable({ pageTitle, entry }: { pageTitle: string; entry: U
 
 type FieldName = keyof SongFormValues
 
-interface SaveFailure {
-  error: StorageErrorCode
-  message: string
+/**
+ * 필드 레이블(입력 요소의 접근 가능한 이름). 다른 탭과의 저장 충돌 안내도 겹친 칸을 이 이름으로 알린다(화면에 보이는 레이블과
+ * 같은 말로, 폼 순서로)
+ */
+const FIELD_LABELS: Record<FieldName, string> = {
+  title: '곡 제목',
+  artist: '가수',
+  tjNumber: 'TJ 번호',
+  kyNumber: '금영(KY) 번호',
+  lyrics: '가사',
 }
 
 // Tailwind가 소스에서 클래스 이름을 찾을 수 있게 클래스는 문자열로 온전히 적는다.
@@ -590,7 +599,10 @@ function scrollPageBy(dy: number): void {
 interface SongFormEditorProps {
   pageTitle: string
   route: FormRoute
-  /** 폼을 연 시점의 값(수정이면 저장된 원문). 폼이 열린 동안 바꾸지 않는다 */
+  /**
+   * 폼을 연 시점의 값(수정이면 저장된 원문). 폼이 열린 동안 바꾸지 않는다. 이탈 확인의 변경 판정과, 수정 저장 때 이 폼이 바꾼
+   * 칸과 그 뒤 다른 탭에서 바뀐 칸을 가리는 기준이다(planSongUpdate의 base)
+   */
   initial: SongFormValues
 }
 
@@ -601,13 +613,14 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
   const errorId = (field: keyof SongFormErrors) => `${baseId}${field}-error`
 
   // 입력값은 문자열 원문 그대로 둔다(수정이면 저장된 원문에서 시작). 입력 요소는 줄바꿈을 지우거나(input)
-  // \r\n·\r을 \n으로 바꿔(textarea) 보여 주므로 상태와 보이는 값이 다를 수 있다. 화면에 같게 보이는 필드는
-  // toSongInput이 초기값 원문을 넘기므로 제목만 고쳐도 CRLF가 든 가사 원문이 그대로 저장되고, isFormDirty도
-  // 같은 기준이라 묻지 않는다. 이 차이로 React가 값을 다시 넣어도 보이는 값이 같으면 브라우저는 커서·실행 취소
-  // 기록을 건드리지 않는다(HTML 표준)
+  // \r\n·\r을 \n으로 바꿔(textarea) 보여 주므로 상태와 보이는 값이 다를 수 있다. 수정 저장은 화면에 같게 보이는(바꾸지
+  // 않은) 필드에 저장 직전에 읽은 저장값 원문을 넘기거나(제목·가사) 아무것도 넘기지 않으므로(가수·번호, 저장소가 지금 값을
+  // 유지) 제목만 고쳐도 CRLF가 든 가사 원문이 그대로 남고, 폼을 연 뒤 다른 탭에서 저장한 값도 덮지 않는다(planSongUpdate.
+  // 저장 직전에 곡을 읽지 못하면 toSongInput이 초기값 원문을 넘기고 저장소가 거부한다). isFormDirty도 같은 기준이라 묻지
+  // 않는다. 이 차이로 React가 값을 다시 넣어도 보이는 값이 같으면 브라우저는 커서·실행 취소 기록을 건드리지 않는다(HTML 표준)
   const [values, setValues] = useState<SongFormValues>(initial)
   const [errors, setErrors] = useState<SongFormErrors>({})
-  const [failure, setFailure] = useState<SaveFailure | null>(null)
+  const [failure, setFailure] = useState<SongSaveFailure | null>(null)
   // 저장을 한 번 시작했으면 true. 상태가 아니라 ref인 이유: 같은 화면이 다시 그려지기 전에 연달아 온
   // 제출(더블 탭·Enter 연타)도 바로 막아야 한다. 저장이 실패하면 풀어서 다시 시도할 수 있게 한다
   const savingRef = useRef(false)
@@ -628,7 +641,8 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
   }, [])
 
   useEffect(() => {
-    // 헤더의 '저장'은 스크롤해도 보이므로 가사 아래쪽에서 눌렀을 수 있다. 실패 안내가 화면 밖에 있으면 보이게 한다
+    // 헤더의 '저장'은 스크롤해도 보이므로 가사 아래쪽에서 눌렀을 수 있다. 실패 안내(다른 탭과의 충돌 안내 포함)가 화면 밖에
+    // 있으면 보이게 한다
     if (failure !== null) failureRef.current?.scrollIntoView({ block: 'nearest' })
   }, [failure])
 
@@ -677,33 +691,59 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
       return
     }
 
-    // 수정 폼에서 바꾼 것이 없고(이탈 확인과 같은 변경 판정) 곡이 저장소에 그대로 있으면 쓰지 않는다. 저장하면 내용은 같은데
-    // 수정 시각만 바뀌어 목록 순서가 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복)
-    // 들어오면 열린 폼의 제목 입력에서 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다.
-    // - 곡이 있는지 확인하는 이유: 폼을 연 뒤 다른 탭에서 곡이 삭제됐거나 저장값이 손상·접근 불가가 됐으면 getSongById가
-    //   undefined다. 그때는 아래 저장 경로(saveSong)로 보내 not-found·corrupted·unavailable 안내를 띄우고 입력·주소를
-    //   그대로 둔다(저장소가 거부하므로 쓰지 않는다). 그냥 뷰어로 가면 폼에 남아 있던 그 곡의 마지막 사본이 안내 없이 닫힌다.
-    // - 다른 탭에서 제목 등을 바꾼 경우(곡은 있음)는 쓰지 않고 뷰어로 간다. 이 폼의 옛 값으로 다른 탭의 변경을 덮지 않는다.
-    // - savingRef·disarm: 뷰어에서 연 폼이면 돌아가는 이동이 history.back()이라 비동기다. 그 이동이 도착하기 전에 값을 바꾸고
-    //   다시 제출해도 쓰지 않고(savingRef), 그 이동과 새로고침·탭 닫기가 이탈 확인에 막히지 않게 한다(disarm).
-    //   tests/appIntegration.test.tsx의 '이동 도착 전 값 변경' 시험이 두 줄을 고정한다
-    if (route.name === 'edit' && !isFormDirty(initial, values) && getSongById(route.songId) !== undefined) {
-      savingRef.current = true
-      disarm()
-      finishEditSave(route.songId)
-      return
+    if (route.name === 'edit') {
+      // 수정: 지금 저장된 곡을 여기서 한 번만 읽어 아래 두 판단(바꾼 것 없는 저장, 다른 탭·창에서 저장한 변경과 합치기)에
+      // 함께 쓰고, 같은 동기 처리 안에서 저장까지 마친다.
+      // 곡을 읽지 못하면(undefined) 폼을 연 뒤 다른 탭에서 곡이 삭제됐거나 저장값이 손상·접근 불가가 된 것이다. 그때는 바꾼 것이
+      // 없어도 맨 아래 저장 경로(toSongInput → saveSong)로 보내 not-found·corrupted·unavailable 안내를 띄우고 입력·주소를
+      // 그대로 둔다(저장소가 거부하므로 그 곡을 쓰지 않고 새 곡도 만들지 않는다). 그냥 뷰어로 가면 폼에 남아 있던 그 곡의 마지막
+      // 사본이 안내 없이 닫힌다. 폼을 연 뒤 곡 키 자체가 없어졌으면 저장소 읽기(getSongs)가 첫 실행처럼 샘플 두 곡을 기록하고
+      // 읽으므로 여기서 한 번 쓴 뒤 not-found가 된다(저장소 동작).
+      const current = getSongById(route.songId)
+      if (current !== undefined) {
+        // 바꾼 것이 없으면(이탈 확인과 같은 변경 판정) 쓰지 않는다. 저장하면 내용은 같은데 수정 시각만 바뀌어 목록 순서가
+        // 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복) 들어오면 열린 폼의 제목 입력에서
+        // 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다. 폼을 연 뒤 다른 탭에서 제목 등을 바꿨어도
+        // 쓰지 않으므로 그 변경을 덮지 않는다.
+        // - savingRef·disarm: 뷰어에서 연 폼이면 돌아가는 이동이 history.back()이라 비동기다. 그 이동이 도착하기 전에 값을
+        //   바꾸고 다시 제출해도 쓰지 않고(savingRef), 그 이동과 새로고침·탭 닫기가 이탈 확인에 막히지 않게 한다(disarm).
+        //   tests/appIntegration.test.tsx의 '이동 도착 전 값 변경' 시험이 두 줄을 고정한다
+        if (!isFormDirty(initial, values)) {
+          savingRef.current = true
+          disarm()
+          finishEditSave(route.songId)
+          return
+        }
+        // 이 폼에서 바꾼 칸만 지금 저장값에 합쳐 저장한다(planSongUpdate). 폼을 연 뒤 다른 탭이나 창에서 다른 칸을 고쳐 저장했으면
+        // 그 변경은 그대로 남는다(폼을 연 시점 값을 모두 보내면 그 변경을 안내 없이 되돌린다. 검수 지적: 다른 탭에서 고친 가사가
+        // 이 폼의 제목만 고친 저장으로 사라짐).
+        // 같은 칸을 양쪽에서 다르게 고쳤으면 저장하지 않는다: saveSong을 부르지 않아(쓰기 0회) 먼저 저장된 내용을 덮어쓰지 않고,
+        // 이 폼의 입력도 버리지 않는다. 충돌 안내를 저장 실패 안내 자리에 띄우고 입력·주소·화면과 이탈 확인은 그대로 둔다.
+        // savingRef는 잠그지 않는다: 그 칸을 다른 탭 값과 같게 고치면 다시 저장할 수 있고, 저장할 때마다 저장값을 새로 읽으므로
+        // 같은 충돌이면 다시 거절한다
+        const plan = planSongUpdate(initial, values, current, route.songId)
+        if (!plan.ok) {
+          setFailure({ kind: 'conflict', fieldLabels: plan.conflicts.map((field) => FIELD_LABELS[field]) })
+          return
+        }
+        saveAndLeave(plan.input)
+        return
+      }
     }
 
+    // 신규는 ID 없이 다섯 필드를 그대로 넘긴다. 수정인데 위에서 곡을 읽지 못했으면 경로의 ID 그대로(빈 ID도 수정으로) 폼을 연
+    // 시점 값을 기준으로 넘겨 저장소가 not-found·corrupted·unavailable로 거부하게 한다(toSongInput 참고)
+    saveAndLeave(toSongInput(values, initial, route.name === 'edit' ? route.songId : undefined))
+  }
+
+  /** 저장소에 쓴다. 실패하면 입력·주소·화면을 그대로 두고 이유를 알리고, 성공하면 이탈 확인을 끄고 뷰어로 간다 */
+  function saveAndLeave(input: SongInput) {
     savingRef.current = true
-    // 신규는 ID 없이, 수정은 경로의 ID 그대로 넘긴다(빈 ID도 수정으로 보내 저장소가 not-found로 거부하게 한다).
-    // 화면에서 바뀌지 않은 필드는 저장된 원문을 넘기고, 지운 선택 필드는 ''를 넘긴다(toSongInput 참고)
-    const result = saveSong(
-      toSongInput(values, initial, route.name === 'edit' ? route.songId : undefined),
-    )
+    const result = saveSong(input)
     if (!result.ok) {
       // 입력·주소·화면은 그대로 두고 이유를 알린다. 다시 저장하거나 취소할 수 있다
       savingRef.current = false
-      setFailure({ error: result.error, message: result.message })
+      setFailure({ kind: 'storage', error: result.error, message: result.message })
       return
     }
     // 저장했으므로 이 폼에서는 더 묻지 않는다. 이동보다 먼저 꺼야 이동이 차단되지 않는다
@@ -742,7 +782,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
       <main className="px-5 pt-5 pb-[calc(env(safe-area-inset-bottom,0px)_+_3rem)]">
         {failure !== null && (
           <div ref={failureRef} className="mb-5 scroll-mt-[calc(env(safe-area-inset-top,0px)_+_4.5rem)]">
-            <SongSaveFailureNotice error={failure.error} message={failure.message} />
+            <SongSaveFailureNotice failure={failure} />
           </div>
         )}
 
@@ -750,7 +790,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
         <form id={formId} noValidate onSubmit={handleSubmit} className="flex flex-col gap-6">
           <SongFormField
             controlId={controlId('title')}
-            label="곡 제목"
+            label={FIELD_LABELS.title}
             required
             error={titleError}
             errorId={errorId('title')}
@@ -770,7 +810,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
             />
           </SongFormField>
 
-          <SongFormField controlId={controlId('artist')} label="가수">
+          <SongFormField controlId={controlId('artist')} label={FIELD_LABELS.artist}>
             <input
               id={controlId('artist')}
               type="text"
@@ -784,7 +824,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
 
           {/* 두 번호를 한 줄에 나란히 둔다(320px 폭에서도). 숫자 키패드만 띄우고 값은 문자열 그대로 둔다('00123'의 앞자리 0 유지) */}
           <div className="grid grid-cols-2 gap-3">
-            <SongFormField controlId={controlId('tjNumber')} label="TJ 번호">
+            <SongFormField controlId={controlId('tjNumber')} label={FIELD_LABELS.tjNumber}>
               <input
                 id={controlId('tjNumber')}
                 type="text"
@@ -796,7 +836,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
                 className={INPUT_CLASS}
               />
             </SongFormField>
-            <SongFormField controlId={controlId('kyNumber')} label="금영(KY) 번호">
+            <SongFormField controlId={controlId('kyNumber')} label={FIELD_LABELS.kyNumber}>
               <input
                 id={controlId('kyNumber')}
                 type="text"
@@ -812,7 +852,7 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
 
           <SongFormField
             controlId={controlId('lyrics')}
-            label="가사"
+            label={FIELD_LABELS.lyrics}
             required
             error={lyricsError}
             errorId={errorId('lyrics')}

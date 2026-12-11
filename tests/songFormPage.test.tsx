@@ -4,6 +4,8 @@
  *   App 없이 폼 화면만 마운트하므로 저장에 성공해도 화면이 바뀌지 않는다. 이동은 location·history로 확인하고,
  *   같은 폼에 연달아 제출하는 경우(중복 탭·Enter 연타가 다시 그려지기 전에 들어온 경우)를 그대로 재현할 수 있다.
  * - 라우터는 모듈 상태(확정 항목·차단)를 가지므로 테스트마다 시작 주소를 정한 뒤 모듈을 새로 불러온다(vi.resetModules).
+ * - 폼을 연 뒤 다른 탭·창에서 같은 곡을 저장한 경우는 폼과 같은 저장소 모듈의 saveSong·toggleFavorite·deleteSong을 직접 불러
+ *   흉내 낸다(맨 아래 '다른 탭·창과 동시 수정' 묶음).
  * - jsdom에 없는 <dialog>.showModal·close와 scrollIntoView·window.scrollBy는 최소 동작으로 채운다. 대화상자의 실제 모달 동작·포커스,
  *   브라우저 뒤로가기 차단, 레이아웃(320px·sticky 헤더)은 실제 Chromium 브라우저 확인으로 넘긴다.
  * - 제출 때 첫 오류 필드를 보이게 하는 스크롤은 화면 위치(getBoundingClientRect)와 보이는 영역(innerHeight·visualViewport)을
@@ -3128,5 +3130,324 @@ describe('이탈 확인(앱 버튼)', () => {
     // 저장 뒤에는 취소를 눌러도 대화상자를 띄우지 않는다
     await click(button('취소'))
     expect(openDialog()).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 다른 탭·창과 동시 수정
+// ---------------------------------------------------------------------------
+
+/** 같은 칸 충돌 안내 전체 글(제목 줄 + 본문). 칸 이름은 폼 순서로 ', '로 잇는다 */
+function conflictText(fieldNames: string): string {
+  return (
+    '저장하지 못했어요' +
+    `이 화면을 연 뒤 다른 탭이나 창에서 같은 칸을 다르게 고쳐 저장했어요(겹친 칸: ${fieldNames}). ` +
+    '먼저 저장된 내용을 덮어쓰지 않도록 저장하지 않았어요. ' +
+    '입력한 내용은 화면에 그대로 있으니 필요하면 복사해 두고, 곡을 다시 열어 바뀐 내용을 확인해 주세요.'
+  )
+}
+
+/** 곡 키에 쓴 횟수 */
+function songWrites(write: ReturnType<typeof setItemSpy>): number {
+  return write.mock.calls.filter(([key]) => key === SONGS_KEY).length
+}
+
+// 다른 탭·창의 저장은 폼과 같은 저장소 모듈(storage)의 saveSong·toggleFavorite·deleteSong을 직접 불러 흉내 낸다(같은
+// localStorage에 바로 쓴다). 폼은 storage 이벤트를 듣지 않으므로 화면은 그대로이고, 저장할 때 저장값을 다시 읽는다
+describe('다른 탭·창에서 같은 곡을 저장한 뒤 수정 저장', () => {
+  it('검수 순서: 폼을 연 뒤 다른 탭이 가사를 고쳐 저장하고 이 폼에서 제목만 고쳐 저장하면, 제목은 이 폼 값·가사는 다른 탭 값으로 한 번 쓰고 원래 뷰어로 간다(안내 없음)', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    const otherLyrics = '다른 탭에서 고친 가사\n둘째 줄'
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, lyrics: otherLyrics }).ok).toBe(true)
+    await type('곡 제목', '이 폼에서 고친 제목')
+    const write = setItemSpy()
+
+    await save()
+
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(songWrites(write)).toBe(1)
+    const [edited, untouched] = storedSongs()
+    expect(edited).toMatchObject({
+      id: 'song-a',
+      title: '이 폼에서 고친 제목',
+      artist: 'Haru',
+      tjNumber: '00123',
+      kyNumber: '53001',
+      lyrics: otherLyrics,
+      isFavorite: true,
+      createdAt: 1000,
+    })
+    expect(untouched).toEqual(SONG_B)
+    expect(alerts()).toHaveLength(0)
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+    expect(window.history.state).toEqual({ idx: 0, fromList: true })
+  })
+
+  it('반대 방향: 다른 탭이 제목을 고쳐 저장하고 이 폼에서 가사만 고쳐 저장하면 다른 탭의 제목이 남는다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: '다른 탭 제목', lyrics: SONG_A.lyrics }).ok).toBe(true)
+    await type('가사', '이 폼에서 고친 가사')
+
+    await save()
+
+    expect(storedSongs()[0]).toMatchObject({ title: '다른 탭 제목', lyrics: '이 폼에서 고친 가사', artist: 'Haru' })
+    expect(alerts()).toHaveLength(0)
+    expect(window.location.hash).toBe('#/song/song-a')
+  })
+
+  it('같은 칸(가사)을 다른 탭이 다르게 고쳐 저장했으면 저장하지 않고(곡 키 쓰기 0회, 저장 원문 그대로) 충돌 안내를 띄운다. 입력·주소·이탈 확인은 그대로이고, 다시 저장해도 거절하며, 그 칸을 다른 탭 값과 같게 고치면 저장된다', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    const otherLyrics = '다른 탭에서 고친 가사'
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, lyrics: otherLyrics }).ok).toBe(true)
+    const otherRaw = rawSongs()
+    await type('가사', '이 폼에서 고친 가사')
+    await type('가수', '이 폼 가수')
+    const shownBefore = screenValues()
+    const lengthBefore = window.history.length
+    const write = setItemSpy()
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const back = vi.spyOn(window.history, 'back')
+
+    await save()
+
+    expect(songWrites(write)).toBe(0)
+    expect(rawSongs()).toBe(otherRaw)
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toBe(conflictText('가사'))
+    // 저장 실패 안내처럼 화면 밖이면 보이게 한다(안내를 감싼 자리 요소)
+    const index = scrollIntoView.mock.contexts.indexOf(shown[0].parentElement)
+    expect(index).toBeGreaterThanOrEqual(0)
+    expect(scrollIntoView.mock.calls[index]).toEqual([{ block: 'nearest' }])
+    expect(screenValues()).toEqual(shownBefore)
+    expect(back).not.toHaveBeenCalled()
+    await settle()
+    expect(window.location.hash).toBe('#/edit/song-a')
+    expect(window.history.length).toBe(lengthBefore)
+    // 이탈 확인은 켜져 있다(새로고침·탭 닫기, 앱의 취소)
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    await click(button('취소'))
+    expect(openDialog()?.textContent).toContain(LEAVE_MESSAGE)
+    await click(button('머무르기'))
+    expect(openDialog()).toBeNull()
+
+    // 다시 저장: 저장값을 새로 읽어 같은 충돌이면 다시 거절하고 안내를 새로 그린다
+    await save()
+    const again = alerts()
+    expect(again).toHaveLength(1)
+    expect(again[0]).not.toBe(shown[0])
+    expect(again[0].textContent).toBe(conflictText('가사'))
+    expect(songWrites(write)).toBe(0)
+    expect(rawSongs()).toBe(otherRaw)
+    expect(window.location.hash).toBe('#/edit/song-a')
+
+    // 가사를 다른 탭 값과 같게 고치면 겹친 칸이 없으므로 저장한다(이 폼이 고친 가수도 함께)
+    await type('가사', otherLyrics)
+    await save()
+    expect(songWrites(write)).toBe(1)
+    expect(storedSongs()[0]).toMatchObject({
+      title: SONG_A.title,
+      artist: '이 폼 가수',
+      lyrics: otherLyrics,
+      isFavorite: true,
+      createdAt: 1000,
+    })
+    expect(storedSongs()[1]).toEqual(SONG_B)
+    expect(alerts()).toHaveLength(0)
+    await settle()
+    expect(window.location.hash).toBe('#/song/song-a')
+  })
+
+  it('같은 칸(제목)이 겹쳐도 저장하지 않고 안내한다. 겹친 칸이 여럿이면 입력 순서와 관계없이 폼 순서로 모두 알린다', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: '다른 탭 제목', lyrics: SONG_A.lyrics }).ok).toBe(true)
+    await type('곡 제목', '이 폼 제목')
+    // 이 폼의 쓰기만 센다(다른 탭의 쓰기 뒤에 매번 비운다)
+    const write = setItemSpy()
+
+    await save()
+    expect(alerts().map((el) => el.textContent)).toEqual([conflictText('곡 제목')])
+    expect(songWrites(write)).toBe(0)
+    expect(field('곡 제목').value).toBe('이 폼 제목')
+
+    // 다른 탭이 가사도 고쳤고, 이 폼도 가사를 다르게 고친다(가사를 나중에 입력)
+    expect(storage.saveSong({ id: 'song-a', title: '다른 탭 제목', lyrics: '다른 탭 가사' }).ok).toBe(true)
+    write.mockClear()
+    await type('가사', '이 폼 가사')
+    await save()
+    expect(alerts().map((el) => el.textContent)).toEqual([conflictText('곡 제목, 가사')])
+    expect(songWrites(write)).toBe(0)
+
+    // 다섯 칸 모두 겹침(가사 쪽부터 거꾸로 입력)
+    expect(
+      storage.saveSong({
+        id: 'song-a',
+        title: '다른 탭 제목',
+        artist: '다른 탭 가수',
+        tjNumber: '00777',
+        kyNumber: '00888',
+        lyrics: '다른 탭 가사',
+      }).ok,
+    ).toBe(true)
+    const otherRaw = rawSongs()
+    write.mockClear()
+    await type('금영(KY) 번호', '00666')
+    await type('TJ 번호', '00999')
+    await type('가수', '이 폼 가수')
+    await save()
+    expect(alerts().map((el) => el.textContent)).toEqual([
+      conflictText('곡 제목, 가수, TJ 번호, 금영(KY) 번호, 가사'),
+    ])
+    expect(songWrites(write)).toBe(0)
+    expect(rawSongs()).toBe(otherRaw)
+    expect(screenValues()).toEqual({
+      title: '이 폼 제목',
+      artist: '이 폼 가수',
+      tjNumber: '00999',
+      kyNumber: '00666',
+      lyrics: '이 폼 가사',
+    })
+  })
+
+  it('충돌 안내는 저장 실패 안내와 같은 자리(폼 위)·같은 모양·같은 역할(role=alert)이다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, lyrics: '다른 탭 가사' }).ok).toBe(true)
+    await type('가사', '이 폼 가사')
+
+    await save()
+    const [conflict] = alerts()
+    const conflictLook = {
+      slot: conflict.parentElement?.className,
+      nextIsForm: conflict.parentElement?.nextElementSibling === scope().querySelector('form'),
+      box: conflict.className,
+      lines: Array.from(conflict.children, (el) => [el.tagName, el.className]),
+    }
+    expect(conflict.textContent).toBe(conflictText('가사'))
+
+    // 가사를 다른 탭 값과 같게 고쳐 겹침을 없앤 뒤 쓰기를 실패시켜 저장 실패 안내를 띄운다
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError')
+    })
+    await type('가사', '다른 탭 가사')
+    await save()
+    const [failed] = alerts()
+    expect(failed.textContent).toContain('저장 공간이 부족하거나 저장하지 못했어요.')
+    expect({
+      slot: failed.parentElement?.className,
+      nextIsForm: failed.parentElement?.nextElementSibling === scope().querySelector('form'),
+      box: failed.className,
+      lines: Array.from(failed.children, (el) => [el.tagName, el.className]),
+    }).toEqual(conflictLook)
+    expect(conflictLook.nextIsForm).toBe(true)
+    expect(failed.children[0].textContent).toBe('저장하지 못했어요')
+  })
+
+  it('선택 칸 비우기: 이 폼이 지운 가수는 지워지고 다른 탭이 고친 가사는 남는다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, lyrics: '다른 탭 가사' }).ok).toBe(true)
+    await type('가수', '')
+
+    await save()
+
+    expect(alerts()).toHaveLength(0)
+    expect(storedSongs()[0]).toMatchObject({ artist: '', tjNumber: '00123', kyNumber: '53001', lyrics: '다른 탭 가사' })
+  })
+
+  it('선택 칸 비우기: 다른 탭이 지운 TJ 번호는 이 폼이 제목만 고쳐 저장해도 되살아나지 않는다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, tjNumber: '', lyrics: SONG_A.lyrics }).ok).toBe(true)
+    expect('tjNumber' in storedSongs()[0]).toBe(false)
+    // 화면에는 폼을 연 때의 번호가 그대로 있다
+    expect(field('TJ 번호').value).toBe('00123')
+    await type('곡 제목', '제목만 고침')
+
+    await save()
+
+    expect(alerts()).toHaveLength(0)
+    const [edited] = storedSongs()
+    expect(edited).toMatchObject({ title: '제목만 고침', kyNumber: '53001' })
+    expect('tjNumber' in edited).toBe(false)
+  })
+
+  it('다른 탭이 가수만 고친 뒤 이 폼에서 제목을 고치면 CRLF 가사 원문이 저장값에 바이트 그대로 남는다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, artist: '다른 탭 가수', lyrics: SONG_A.lyrics }).ok).toBe(
+      true,
+    )
+    await type('곡 제목', '바뀐 제목')
+
+    await save()
+
+    const [edited] = storedSongs()
+    expect(edited).toMatchObject({ title: '바뀐 제목', artist: '다른 탭 가수' })
+    expect(edited.lyrics === SONG_A.lyrics).toBe(true)
+    expect(rawSongs()).toContain(JSON.stringify(SONG_A.lyrics))
+  })
+
+  it('다른 탭이 별을 켠 뒤 이 폼에서 제목을 고쳐 저장해도 별은 켜진 채이고 생성 시각은 그대로, 수정 시각은 커진다', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditDirect('song-b')
+    const toggled = storage.toggleFavorite('song-b')
+    if (!toggled.ok) throw new Error('별 켜기 실패')
+    expect(toggled.value.isFavorite).toBe(true)
+    await type('곡 제목', '별 켠 뒤 고친 제목')
+
+    await save()
+
+    const edited = storedSongs()[1]
+    expect(edited).toMatchObject({ id: 'song-b', title: '별 켠 뒤 고친 제목', isFavorite: true, createdAt: 1500 })
+    expect(edited.updatedAt).toBeGreaterThan(toggled.value.updatedAt)
+    expect(storedSongs()[0]).toEqual(SONG_A)
+  })
+
+  it('양쪽이 같은 칸을 화면에서 같은 값으로 고쳤으면 충돌이 아니다: 저장하고, 그 칸은 저장값 원문(다른 탭이 쓴 CRLF 가사)을 그대로 둔다', async () => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    expect(storage.saveSong({ id: 'song-a', title: '같은 제목', lyrics: '같은 가사\r\n둘째 줄' }).ok).toBe(true)
+    await type('곡 제목', '같은 제목')
+    await type('가사', '같은 가사\n둘째 줄')
+    await type('가수', '이 폼 가수')
+    const write = setItemSpy()
+
+    await save()
+
+    expect(alerts()).toHaveLength(0)
+    expect(songWrites(write)).toBe(1)
+    expect(storedSongs()[0]).toMatchObject({ title: '같은 제목', artist: '이 폼 가수', lyrics: '같은 가사\r\n둘째 줄' })
+    expect(window.location.hash).toBe('#/song/song-a')
+  })
+
+  it('다른 탭이 곡을 지웠으면 충돌 안내가 아니라 기존 not-found 안내를 띄우고 쓰지 않는다(새 곡 없음)', async () => {
+    seed([SONG_A, SONG_B])
+    await openEditFromViewer('song-a')
+    expect(storage.deleteSong('song-a').ok).toBe(true)
+    const afterDelete = rawSongs()
+    await type('가사', '지운 뒤 고친 가사')
+    const write = setItemSpy()
+
+    await save()
+
+    const shown = alerts()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].textContent).toContain('곡을 찾을 수 없어요.')
+    expect(shown[0].textContent).toContain('새 곡으로 저장하지 않았')
+    expect(shown[0].textContent).not.toContain('겹친 칸')
+    expect(songWrites(write)).toBe(0)
+    expect(rawSongs()).toBe(afterDelete)
+    expect(storedSongs().map((song) => song.id)).toEqual(['song-b'])
+    expect(field('가사').value).toBe('지운 뒤 고친 가사')
+    await settle()
+    expect(window.location.hash).toBe('#/edit/song-a')
   })
 })
