@@ -29,13 +29,26 @@
  *   P02  등록·수정: '곡 추가' → 가수 없이 TJ 00123·금영 00541·들여쓰기·빈 줄·일한 혼합 가사 저장 → 새 ID 뷰어·새로고침·저장값
  *        원문 일치. 가수·번호를 채워 저장 → 다시 지워 저장(가수 '', 번호 속성 없음), 같은 ID·createdAt·별 유지, updatedAt 증가.
  *        CRLF 가사 곡의 제목만 수정 → 가사 원문 유지. 신규·수정 폼 연속 제출(저장 더블클릭·같은 자리 빠른 두 번 탭·Enter 3회)
- *        → 신규 1건·쓰기 1회, 그리고 두 번째 입력이 바뀐 화면(뷰어)의 같은 자리 버튼을 누르지 않음(대화상자·별 변화 없음)
+ *        → 신규 1건·쓰기 1회, 그리고 두 번째 입력이 바뀐 화면(뷰어)의 같은 자리 버튼을 누르지 않음(대화상자·별 변화 없음).
+ *        실제 클립보드 붙여넣기(V5-N2. 이 사례의 검사 줄은 '[붙여넣기]'로 시작): 클립보드 권한을 준 새 컨텍스트에서 줄바꿈 CRLF·CR·LF가
+ *        섞이고 앞 공백·탭·전각 공백 들여쓰기, 줄 끝 공백, 연속 빈 줄 2개, 일한 혼합 줄이 든 가사를 클립보드에 쓰고 되읽어 같은지
+ *        확인(전제. 아니면 미검증) → '곡 추가' → 제목 입력 → 가사 칸 탭 → Ctrl+V → 칸 값 = 원문의 CRLF·CR을 LF로 바꾼 값(브라우저의
+ *        textarea 정규화), paste 이벤트 1회·막히지 않음·inputType insertFromPaste, 입력 동안 곡 키 쓰기 0회 → '저장' 탭 → 새 ID 뷰어,
+ *        새 곡 1개·곡 키 쓰기 1회·기존 곡 그대로, 저장 가사 = 뷰어 가사 = 칸 값(글자 단위. 빈 줄·들여쓰기·탭·전각 공백 줄 보존),
+ *        뷰어 white-space pre-wrap·가로 넘침 없음 → 새로고침 → 같은 뷰어·같은 가사·저장값 그대로·쓰기 0회
  *   P03  검증·이탈: 제목만 비움·가사만 공백·둘 다 비움·보이지 않는 문자만(U+200B·U+3164) → 필드 오류·첫 오류 포커스·쓰기 0회.
  *        일본어·이모지 저장. 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'(+ 거절 뒤 재시도).
  *        원래 값으로 되돌린 폼·저장 성공 뒤 경고 없음, 저장 뒤 뒤로가기로 폼 재진입 없음, 직접 연 #/new·#/edit/<id> 취소.
  *        바꾼 수정 폼을 새로고침하면 beforeunload 확인 1회. 입력(fill)이 끝난 바로 다음에 대기 없이 잰 앱의 beforeunload 리스너가 1개
- *        이상이어야 한다(Z3-N4: 리스너를 늦게 다는 앱을 조건 대기가 가리지 않게). 그 뒤 최대 5초 조건 대기는 판정이 아니라 원인 기록이다
- *        (입력 직후 없던 리스너가 늦게 생김 / 끝내 안 생김, Y3-N4).
+ *        이상이어야 한다(Z3-N4: 리스너를 늦게 다는 앱을 조건 대기가 가리지 않게). 그 뒤 최대 5초 조건 대기는 원인 기록이다(입력 직후
+ *        없던 리스너가 늦게 생김 / 끝내 안 생김, Y3-N4 / 입력 직후 있던 리스너가 사라져 다시 생기지 않음, V2-N3. 마지막 경우는 조건
+ *        대기가 거짓이라 원래대로 X다). 이 판정의 한계: 입력 처리와 같은 작업 안에서 다는 리스너(이 앱의 React 효과)는 잡히지만,
+ *        0ms 타이머로 미뤄 다는 앱은 가르지 못하고(6차 반박 검증 V2의 BU-DELAY0 통과), 한 프레임(requestAnimationFrame) 미뤄 다는 앱은
+ *        실행마다 잡히기도 하고 놓치기도 한다(V2-N2: 하네스 20회 중 입력 직후 0개 14회·1개 6회, --only=P03 3회는 모두 X). 달았다가
+ *        곧 떼는 앱은 떼는 때에 따라 갈린다(7차 실측): 0ms 타이머로 떼면 입력 직후 읽기에서 이미 0개라 X('5초 안에 생기지 않음'),
+ *        10ms·50ms 뒤에 떼면 입력 직후 읽기·조건 대기·새로고침이 그보다 먼저 끝나 통과한다. 그래서 '사라짐' 원인 문구는 두 읽기
+ *        사이(수 ms)에 사라질 때만 나오고, 새로고침보다 늦게 사라지는 경고는 고정 대기 없이 가르지 못한다. 리스너 수는 아래 '계측'의
+ *        한계(onbeforeunload 속성은 세지 않음)도 따른다.
  *        320x568·360x640에서 제목만 채우고 '저장' → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(검토 R4-1).
  *        세로가 좁은 화면(가로 568x320, 글자 200% = html 32px 320x568, 확대 200% 근사 = CSS 뷰포트 160x284·180x320)에서 제출 →
  *        첫 오류 필드의 레이블·커서 줄·오류 문구가 고정 헤더 아래에 보이고, 이어서 입력한 글자가 보임(빈 줄 40개 가사의 커서 맨 앞·
@@ -124,7 +137,12 @@
  * - 계측: localStorage setItem·removeItem·clear 호출(키·값·주입 실패 여부), HTMLDialogElement.prototype.showModal 호출 수,
  *   문서에 전달된 click(버튼 이름·event.detail·그때 주소·시각)과 Enter keydown(받은 요소·그때 주소), 마지막 input 이벤트 시각,
  *   beforeunload 대화상자 수(Playwright dialog 이벤트. 수락해 이동을 이어 간다), window의 beforeunload 리스너 등록·해제 수
- *   (addEventListener·removeEventListener를 감쌈). 기록은 문서 단위라 새로고침하면 비워진다.
+ *   (window.addEventListener·removeEventListener를 감쌈). window.onbeforeunload 속성 대입은 세지 않는다(V2-N4): 이 앱은
+ *   src/useLeaveGuard.ts에서 addEventListener로 달아 지금은 빠지는 것이 없지만, 속성으로 거는 앱이면 경고가 떠도 리스너 0개로 읽혀
+ *   P03 beforeunload 줄이 X가 된다(놓치는 쪽이 아니라 잘못 실패하는 쪽이다). 기록은 문서 단위라 새로고침하면 비워진다.
+ *   P02 붙여넣기 사례는 붙여넣기 바로 앞에 document 캡처 단계의 paste·input 기록기(paste의 대상·전달이 끝난 뒤 defaultPrevented·
+ *   clipboardData 글, input의 inputType)를 따로 단다. 헤드리스 Chromium은 같은 브라우저의 컨텍스트끼리 클립보드를 함께 쓰므로(7차
+ *   실측) 클립보드를 쓰는 사례는 이것 하나로 두고, 붙여넣기 바로 앞에 되읽어 확인하며, 끝나면 비운다.
  *   P03 1-4~1-6은 window.scrollBy·scrollTo·scroll과 Element.prototype.scrollIntoView 호출(인자, 전후 scrollY·보이는 영역 위치)도
  *   기록한다(SCROLL_CALLS_INIT. 기록만 하고 원래 함수를 그대로 부른다).
  * - 연속 입력 점검(P02 연속 제출·P08 더블클릭·빠른 두 번 탭)은 두 번째 click이 문서에 전달됐을 때(event.detail 2 이상)만
@@ -150,7 +168,8 @@
  * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 3분~3분 20초
  * 걸린다(P03 1-6 g1까지 넣은 이 환경 실측 3분 5초~3분 23초, 그중 P03 90~99초. 3분 5초는 기계가 새로 뜬 뒤 다른 검증 없이 돈
  * 실행이다). 같은 기계에서 다른 검증이 함께 돌면 늘어 3분 34초~3분 42초, P03 101~114초였다(부하 평균 10~21에서 잰 실행이 3분 38초·
- * 3분 42초).
+ * 3분 42초). P02 붙여넣기 사례(7차)는 P02를 0.5초 안팎 늘린다(P02 8.7초 → 9.1초·9.2초, 그 두 실행 전체 3분 7초·3분 6초, P03 91.0초·
+ * 90.5초, 부하 평균 0.5 안팎).
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
@@ -406,6 +425,27 @@ const NEW_SONG = {
   lyrics:
     '  沈むように溶けてゆくように\n  시즈무 요오니 토케테 유쿠 요오니\n\n\n二人だけの空が広がる夜に\n후타리다케노 소라가 히로가루 요루니  \n',
 }
+/**
+ * P02 붙여넣기 사례(V5-N2): 메모 앱·웹 페이지에서 복사한 가사를 흉내 낸 클립보드 원문. 줄바꿈에 LF·CRLF·CR(옛 Mac)이 섞여 있고,
+ * 앞 공백 들여쓰기(2칸·4칸), 탭 하나, 전각 공백(U+3000)이 든 줄, 줄 끝 공백, 연속 빈 줄 2개, 일한 혼합 줄이 있다. 첫 줄은 앞 공백으로
+ * 시작하고 원문은 줄 끝 공백 뒤 CRLF로 끝나, 저장할 때 앞뒤를 다듬는(trim) 앱이면 값이 달라진다. 가사 칸에 들어갈 기대 값은
+ * newlineNorm(원문)이다(아래 pasteCase 설명)
+ */
+const PASTE_SONG = {
+  title: '붙여넣은 가사 夜明けの駅',
+  lyrics:
+    '  夜明けの駅で 君を待つ\r\n' +
+    '  요아케노 에키데 키미오 마츠\r\n' +
+    '\r\n' +
+    '\n' +
+    '\t탭으로 들여쓴 줄\r\n' +
+    '朝が来る 아사가 쿠루   \r' +
+    '\u3000ひかりの中へ\u3000빛 속으로\r\n' +
+    '\n' +
+    '    후렴 4칸 들여쓰기  \r\n',
+}
+/** 줄바꿈 정규화: CRLF·CR을 LF로 바꾼다(textarea가 사용자 편집으로 들어온 값에 하는 것과 같은 규칙. pasteCase 참고) */
+const newlineNorm = (text) => text.replace(/\r\n?/g, '\n')
 /** P03: 일본어·이모지가 든 유효 입력 */
 const EMOJI_SONG = { title: '夜明け 🎤 새벽', lyrics: '朝が来る 🌅\n아사가 쿠루 ✨\n\n  들여쓴 줄 🎶' }
 /** P09: 오프라인에서 등록·수정하는 곡 */
@@ -445,8 +485,10 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  *   (clicks·keys 모두 window 캡처 단계에서 앱의 처리기보다 먼저 기록하므로, 앱이 버린 입력도 전달된 것으로 남는다)
  * - lastInputAt: 마지막 input 이벤트(검색어 입력 등) 시각(performance.now()). 입력에서 목록이 기대 상태가 되기까지 걸린 시간을 잰다
  * - beforeUnload(): window에 지금 등록된 beforeunload 리스너 수와 등록·해제 호출 수({ listeners, adds, removes }).
- *   window.addEventListener·removeEventListener를 감싸 센다. P03은 입력 직후 대기 없이 한 번 읽어 앱이 경고를 이미 걸었는지
- *   보고(판정), 이어 조건 대기로 늦게라도 생기는지 기록한다(원인 기록)
+ *   window.addEventListener·removeEventListener를 감싸 센다. window.onbeforeunload 속성 대입은 세지 않는다(V2-N4, 머리말 '계측').
+ *   P03은 입력 직후 대기 없이 한 번 읽어 앱이 경고를 이미 걸었는지 보고(판정), 이어 조건 대기로 늦게라도 생기는지·사라졌는지
+ *   기록한다(원인 기록). 한 번 읽기라 입력 처리보다 늦게 끝나는 등록(0ms 타이머·한 프레임 미룸)은 그 읽기 전에 끝나 잡히지 않을
+ *   수 있다(V2-N2, 머리말 P03)
  * - reset(): 기록을 비운다(시험할 동작 직전에 부른다)
  */
 const INIT_SCRIPT = `(() => {
@@ -550,7 +592,7 @@ function defineCheck(id, name) {
 }
 defineCheck('B', '운영 빌드(Vite JS API, OS 임시 디렉터리)·Node 정적 서버')
 defineCheck('P01', '이전 데이터: 승인 버전 사용자 곡·설정 원문 유지(ID·별·가사·설정, 샘플 미혼입, 뷰어 28px) / 새 프로필 샘플 2곡 / 전부 삭제한 프로필 0곡')
-defineCheck('P02', '등록·수정: 폼 등록 → 새 ID 뷰어·새로고침·저장값 원문, 채움→지움 수정(ID·createdAt·별 유지, updatedAt 증가), CRLF 원문 보존, 연속 제출 1건')
+defineCheck('P02', '등록·수정: 폼 등록 → 새 ID 뷰어·새로고침·저장값 원문, 채움→지움 수정(ID·createdAt·별 유지, updatedAt 증가), CRLF 원문 보존, 연속 제출 1건, 클립보드 붙여넣기(Ctrl+V) → 저장 → 뷰어·새로고침(빈 줄·들여쓰기·탭·전각 공백 보존)')
 defineCheck('P03', '검증·이탈: 필수값 오류(쓰기 0회)·일본어·이모지 저장, 신규·수정 × 취소·브라우저 뒤로 × 머무르기·나가기, 거절 뒤 재시도, 원복·저장 뒤 경고 없음, 직접 연 폼 취소, 작은 화면 가사 오류 문구 보임, 가로·글자 200%·확대 근사에서 첫 오류 필드 레이블·커서 줄·문구 보임, 커서 줄이 헤더 밑·폼 맨 위·접힌 긴 줄 뒤에 있어도 제출 뒤 커서 줄 보임, 레이블 맞춤·이미 보이면 그대로·확대 2배·고정 높이 칸·폼 피드 줄에서도 보임과 스크롤 정렬')
 defineCheck('P04', '검색·별: QA 2절 검색 예시(실제 입력), X·필터 초기화, 검색 중 쓰기 0회, 카드 별 터치·키보드(URL 불변·즉시 정렬), 뷰어 별 스크롤 유지, 즐겨찾기만 보기에서 끄기, 복귀·새로고침 일치, 동률, 내린 채 검색 결과 보임, 내린 채 즐겨찾기만 보기 결과 수 보임, 같은 제목 별 이름 구분')
 defineCheck('P05', '삭제·빈 상태: 삭제 취소·Esc(쓰기 0회)·확인(그 곡만), 마지막 곡 삭제 → 새로고침 0곡 CTA → #/new, 필터 결과 0건 → 필터 초기화, 조건 건 채 마지막 곡 삭제 → 첫 곡 등록 때 조건 비움')
@@ -2666,6 +2708,241 @@ async function scenarioP02(origin) {
       }),
     '등록·수정',
   )
+
+  // 6. 실제 클립보드 붙여넣기(V5-N2). 지시서가 가장 중요하다고 한 흐름(휴대폰에서 가사를 붙여넣고 저장한 즉시 뷰어에서 읽기)을
+  //    위의 fill(값 대입)이 아니라 브라우저의 붙여넣기 경로로 시험한다. 새 컨텍스트(기본 MOBILE 390x844 터치)에서 한다
+  monitor.phase = 'P02-paste'
+  await guard(
+    id,
+    () =>
+      withPage(origin, { songsRaw: LEGACY_SONGS_RAW, settingsRaw: LEGACY_SETTINGS_RAW }, (page, context) =>
+        pasteCase(id, origin, page, context),
+      ),
+    '붙여넣기',
+  )
+}
+
+/** 두 문자열이 처음 달라지는 위치(UTF-16 단위). 같으면 -1 */
+function firstDiff(a, b) {
+  if (a === b) return -1
+  const n = Math.min(a.length, b.length)
+  for (let i = 0; i < n; i += 1) if (a[i] !== b[i]) return i
+  return n
+}
+/** 글자 단위 비교 결과 문구: '같음' 또는 처음 달라지는 위치와 그 뒤 몇 글자 */
+function diffText(actual, want) {
+  const i = firstDiff(actual, want)
+  return i < 0 ? '같음' : `다름(${i}번째 글자부터 ${fmt(actual.slice(i, i + 12))} ≠ 기대 ${fmt(want.slice(i, i + 12))})`
+}
+/** 가사 줄 모양(출력과 P02 붙여넣기 뷰어 줄의 줄 모양 비교에 쓴다). 끝 줄바꿈 뒤의 빈 조각은 줄로 세지 않고 '끝 줄바꿈'으로 따로 적는다 */
+function lyricsShape(text) {
+  const endsWithNewline = text.endsWith('\n')
+  const lines = (endsWithNewline ? text.slice(0, -1) : text).split('\n')
+  let run = 0
+  let maxBlankRun = 0
+  for (const line of lines) {
+    run = line === '' ? run + 1 : 0
+    maxBlankRun = Math.max(maxBlankRun, run)
+  }
+  return {
+    lines: lines.length,
+    blank: lines.filter((line) => line === '').length,
+    maxBlankRun,
+    indented: lines.filter((line) => /^[ \t\u3000]/.test(line)).length,
+    tab: lines.filter((line) => line.includes('\t')).length,
+    ideographicSpace: lines.filter((line) => line.includes('\u3000')).length,
+    trailingSpace: lines.filter((line) => / $/.test(line)).length,
+    endsWithNewline,
+    cr: (text.match(/\r/g) ?? []).length,
+  }
+}
+const describeShape = (v) =>
+  `줄 ${v.lines}개(빈 줄 ${v.blank}·연속 빈 줄 최대 ${v.maxBlankRun}, 앞 공백·탭·전각 공백으로 들여쓴 줄 ${v.indented}, 탭 든 줄 ${v.tab}, ` +
+  `전각 공백 든 줄 ${v.ideographicSpace}, 줄 끝 공백 줄 ${v.trailingSpace}, 끝 줄바꿈 ${v.endsWithNewline ? '있음' : '없음'}, CR ${v.cr}개)`
+
+/**
+ * P02 붙여넣기 사례(V5-N2). 출력 줄은 모두 '[붙여넣기] '로 시작하고 스크린샷 이름은 'P02-6-paste-'로 시작한다(점검표가 이 이름으로
+ * 이 사례를 가리킨다).
+ * - 클립보드: 컨텍스트에 clipboard-read·clipboard-write 권한을 주고, 페이지에서 navigator.clipboard.writeText(원문)로 쓴 뒤
+ *   readText()로 되읽어 같은지 본다(전제). 다르거나 권한 오류면 미검증으로 남기고 끝낸다(붙여넣은 글이 무엇인지 모르면 결과가 맞아도
+ *   통과가 아니다). 이 환경의 헤드리스 Chromium은 클립보드를 브라우저 프로세스마다 하나 두어 같은 브라우저의 컨텍스트끼리 함께 쓴다
+ *   (7차 실측: 한 컨텍스트가 쓴 글을 다른 컨텍스트가 readText·Ctrl+V로 읽었고, 따로 띄운 브라우저 프로세스는 읽지 못했다). 이 스크립트의
+ *   사례는 차례로 돌고 클립보드를 쓰거나 붙여넣는 사례는 이것뿐이라 섞이지 않는다. 그래도 붙여넣기 바로 앞에서 되읽어 확인하고, 끝나면
+ *   클립보드를 비워 뒤 사례에 남기지 않는다.
+ * - 붙여넣기: 제목은 fill로 넣고(붙여넣기 대상은 가사), 가사 칸을 손가락으로 탭(locator.tap)해 포커스가 칸에 온 뒤, document 캡처
+ *   단계에 paste·input 기록기를 달고 Ctrl+V를 누른다. 붙여넣기 경로였다는 증거로 paste 이벤트 1회(대상 가사 칸, 이벤트가 다 전달된
+ *   뒤 읽은 defaultPrevented false = 앱이 막거나 대신 넣지 않음)와 가사 칸 input 이벤트의 inputType 'insertFromPaste'를 본다(fill로
+ *   넣으면 paste 이벤트가 없고 inputType은 insertText다). 기록기는 앱(React는 #root에서 듣는다)보다 먼저 이벤트를 받으므로
+ *   defaultPrevented는 받을 때가 아니라 이벤트 객체를 남겨 두었다가 전달이 끝난 뒤 읽는다.
+ * - 기대 칸 값: 원문의 CRLF·CR을 LF로 바꾼 값(newlineNorm). 이 정규화는 앱이 아니라 브라우저가 한다: 가사 칸에는 붙여넣기 처리기가
+ *   없고(src/pages/SongFormPage.tsx의 textarea는 onChange만 단다), paste 이벤트의 clipboardData에는 CR이 든 원문이 그대로 오며(출력의
+ *   'clipboardData 글 = 원문'), textarea는 사용자 편집으로 들어온 값의 줄바꿈을 LF로 바꾼다(HTML 표준의 textarea 줄바꿈 정규화.
+ *   6차 반박 검증 V6: 가사 11종을 붙여넣어 모두 원문에서 CRLF·CR만 LF로 바뀜). 앱은 칸 값을 고치지 않고 저장하므로 저장값·뷰어
+ *   가사는 칸 값과 글자 단위로 같아야 한다.
+ * - 고정 시간을 기다리지 않는다. '곡 추가' 탭은 Playwright 자동 대기, 폼·포커스·칸 값 길이(최대 5초)·뷰어 주소와 가사 요소는 조건
+ *   대기다(waitFor처럼 조건 뒤 150ms를 더 두지도 않는다).
+ */
+async function pasteCase(id, origin, page, context) {
+  const tag = '[붙여넣기]'
+  const src = PASTE_SONG.lyrics
+  const expected = newlineNorm(src)
+  // 원문의 줄바꿈 구성(출력용)
+  const srcText =
+    `원문 ${src.length}자, 줄바꿈 CRLF ${(src.match(/\r\n/g) ?? []).length}개·CR만 ${(src.match(/\r(?!\n)/g) ?? []).length}개·` +
+    `LF만 ${(src.match(/(?<!\r)\n/g) ?? []).length}개`
+  try {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin })
+    await page.goto(`${origin}/`)
+    await button(page, T.addSong).tap()
+    await page.waitForFunction(
+      (heading) =>
+        location.hash === '#/new' &&
+        document.querySelector('header h1')?.textContent.trim() === heading &&
+        document.querySelector('form textarea') !== null,
+      T.newHeading,
+    )
+    let s = await readScreen(page)
+    const before = songsOf(s.raw)
+    await resetCounters(page)
+    await field(page, 'title').fill(PASTE_SONG.title)
+
+    // 전제: 클립보드에 원문을 쓰고 되읽어 같은지. 실패(권한 거부 등)는 페이지 안에서 잡아 문구로 돌려준다
+    const clip = await page.evaluate(async (text) => {
+      try {
+        await navigator.clipboard.writeText(text)
+        const back = await navigator.clipboard.readText()
+        return { ok: true, same: back === text, backLength: back.length }
+      } catch (err) {
+        return { ok: false, error: `${err?.name}: ${err?.message}` }
+      }
+    }, src)
+    if (!clip.ok || !clip.same) {
+      blocked(
+        id,
+        `${tag} 전제(클립보드에 원문을 쓰고 되읽어 같음)가 성립하지 않아 붙여넣기를 시험하지 못함(미검증): ` +
+          `${clip.ok ? `되읽은 글 ${clip.backLength}자가 원문과 다름(${srcText})` : `클립보드 오류 ${clip.error}`}`,
+      )
+      return
+    }
+    info(id, `${tag} 전제: 클립보드 권한(clipboard-read·clipboard-write)을 준 컨텍스트에서 writeText → readText가 원문과 같음(${srcText})`)
+
+    await field(page, 'lyrics').tap()
+    await page.waitForFunction(() => document.activeElement === document.querySelector('form textarea'))
+    const beforePaste = await page.evaluate(() => document.querySelector('form textarea').value)
+    await page.evaluate((text) => {
+      const lyrics = document.querySelector('form textarea')
+      const log = { pastes: [], inputs: [] }
+      document.addEventListener(
+        'paste',
+        (e) => log.pastes.push({ event: e, onLyrics: e.target === lyrics, dataSame: e.clipboardData ? e.clipboardData.getData('text/plain') === text : null }),
+        true,
+      )
+      document.addEventListener('input', (e) => log.inputs.push({ inputType: e.inputType ?? null, onLyrics: e.target === lyrics }), true)
+      window.__p2.pasteLog = log
+    }, src)
+    await page.keyboard.press('Control+V')
+    const arrived = await page
+      .waitForFunction((n) => document.querySelector('form textarea')?.value.length === n, expected.length, { timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      )
+    const pasted = await page.evaluate(() => ({
+      value: document.querySelector('form textarea')?.value ?? null,
+      pastes: window.__p2.pasteLog.pastes.map((p) => ({ defaultPrevented: p.event.defaultPrevented, onLyrics: p.onLyrics, dataSame: p.dataSame })),
+      inputs: window.__p2.pasteLog.inputs.slice(),
+    }))
+    const value = pasted.value ?? ''
+    expectThat(
+      id,
+      value === expected,
+      `${tag} 가사 칸 탭 → Ctrl+V → 칸 값 ${value.length}자, 기대 값(원문의 CRLF·CR을 LF로 바꾼 값. 브라우저 정규화) ${expected.length}자와 ` +
+        `${diffText(value, expected)}${arrived ? '' : '(5초 조건 대기 안에 칸 값이 기대 길이가 되지 않음)'}, 붙여넣기 전 칸 ${fmt(beforePaste)}, ${srcText}`,
+    )
+    const paste = pasted.pastes[0] ?? null
+    const fromPaste = pasted.inputs.filter((e) => e.onLyrics && e.inputType === 'insertFromPaste')
+    expectThat(
+      id,
+      pasted.pastes.length === 1 && paste.onLyrics && paste.defaultPrevented === false && fromPaste.length >= 1,
+      `${tag} 붙여넣기 경로: paste 이벤트 ${pasted.pastes.length}회` +
+        `${paste ? `(대상 가사 칸 ${paste.onLyrics}, 전달이 끝난 뒤 defaultPrevented ${paste.defaultPrevented}, clipboardData 글 = 원문(CR 포함) ${paste.dataSame})` : ''}, ` +
+        `input 이벤트 ${pasted.inputs.length}회 inputType ${fmt([...new Set(pasted.inputs.map((e) => e.inputType))])} 중 가사 칸 insertFromPaste ${fromPaste.length}회`,
+    )
+    s = await readScreen(page)
+    expectThat(id, songTouches(s).length === 0, `${tag} 입력(제목 fill·가사 붙여넣기) 동안 ${describeWrites(s)}, 곡 키에 닿은 쓰기 ${songTouches(s).length}회`)
+    await shot(page, 'P02-6-paste-form.png')
+    if (isBlankText(value)) {
+      blocked(id, `${tag} 붙여넣은 뒤 가사 칸이 비어 있어 저장·뷰어·새로고침 단계를 시험하지 못함(미검증)`)
+      return
+    }
+
+    // 저장: '저장' 버튼을 손가락으로 탭 → 반환된 새 ID의 뷰어
+    await resetCounters(page)
+    await button(page, T.save).tap()
+    await page.waitForFunction(
+      () => location.hash.startsWith('#/song/') && document.querySelector('main[aria-label="가사"]') !== null && document.querySelector('form') === null,
+    )
+    s = await readScreen(page)
+    const after = songsOf(s.raw)
+    const created = after.filter((x) => !before.some((b) => b.id === x.id))
+    const song = created[0] ?? null
+    expectThat(
+      id,
+      created.length === 1 &&
+        after.length === before.length + 1 &&
+        songTouches(s).length === 1 &&
+        okSets(s).length === 1 &&
+        s.hash === songHash(song.id) &&
+        song.title === PASTE_SONG.title &&
+        song.lyrics === value,
+      `${tag} '${T.save}' 탭 → 뷰어 ${s.hash}(반환된 새 ID의 뷰어 ${song ? s.hash === songHash(song.id) : '?'}), 새 곡 ${created.length}개` +
+        `(곡 수 ${before.length} → ${after.length}), ${describeWrites(s)}·곡 키에 닿은 쓰기 ${songTouches(s).length}회, ` +
+        `저장 가사 ${song ? `${song.lyrics.length}자, 칸 값과 글자 단위로 ${diffText(song.lyrics, value)}, 원문(CR 포함)과 같음=${song.lyrics === src}` : '없음'}, ` +
+        `제목 ${fmt(song?.title)}`,
+    )
+    if (!song) return
+    expectThat(id, before.every((b) => fmt(after.find((a) => a.id === b.id)) === fmt(b)), `${tag} 기존 곡 ${before.length}개의 저장값 그대로(필드 단위 비교)`)
+    // 뷰어 가사는 칸 값과 글자 단위로 같아야 하고, 줄 모양(빈 줄·연속 빈 줄·들여쓰기·탭·전각 공백·줄 끝 공백)은 붙여넣은 원문의
+    // 기대 값과 같아야 한다(칸 값이 이미 바뀌었으면 위 첫 줄과 함께 여기서도 X)
+    const viewerText = s.viewer?.text ?? ''
+    const shape = lyricsShape(viewerText)
+    const shapeSame = fmt(shape) === fmt(lyricsShape(expected))
+    expectThat(
+      id,
+      viewerText === value && shapeSame && s.viewer.plain && s.viewer.whiteSpace === 'pre-wrap' && s.headerH1 === PASTE_SONG.title,
+      `${tag} 뷰어 가사 글자(textContent) ${viewerText.length}자, 칸 값과 ${diffText(viewerText, value)}, white-space ${s.viewer?.whiteSpace}, ` +
+        `글자 ${s.viewer?.fontSize}, 일반 텍스트(자식 요소 없음) ${s.viewer?.plain}, ${describeShape(shape)}(기대 값의 줄 모양과 같음=${shapeSame}), ` +
+        `제목 "${s.headerH1}"`,
+    )
+    const overflow = await page.evaluate(() => {
+      const main = document.querySelector('main[aria-label="가사"]')
+      const holder = Array.from(main.querySelectorAll('*')).filter((el) => el.textContent === main.textContent).at(-1) ?? main
+      const doc = document.documentElement
+      return { doc: doc.scrollWidth - doc.clientWidth, main: main.scrollWidth - main.clientWidth, text: holder.scrollWidth - holder.clientWidth }
+    })
+    expectThat(
+      id,
+      overflow.doc <= 0 && overflow.main <= 0 && overflow.text <= 0,
+      `${tag} 뷰어 가로 넘침 없음: 문서 scrollWidth−clientWidth ${overflow.doc}px, 가사 영역 ${overflow.main}px, 가사 글 ${overflow.text}px`,
+    )
+    await shot(page, 'P02-6-paste-viewer.png')
+
+    const rawAfterSave = s.raw
+    await page.reload()
+    await page.waitForFunction(
+      (hash) => location.hash === hash && document.querySelector('main[aria-label="가사"]') !== null && document.querySelector('form') === null,
+      songHash(song.id),
+    )
+    s = await readScreen(page)
+    expectThat(
+      id,
+      s.viewer?.text === value && s.headerH1 === PASTE_SONG.title && s.raw === rawAfterSave && s.writes.length === 0,
+      `${tag} 새로고침 → 같은 뷰어 ${s.hash}, 가사 칸 값과 ${diffText(s.viewer?.text ?? '', value)}, 저장값 문자열 그대로=${s.raw === rawAfterSave}, 쓰기 ${s.writes.length}회`,
+    )
+  } finally {
+    // 같은 브라우저의 컨텍스트끼리 클립보드를 함께 쓰므로(위 설명) 뒤 사례에 이 글을 남기지 않는다. 권한이 없으면 실패해도 그대로 둔다
+    await page.evaluate(() => navigator.clipboard.writeText('')).catch(() => {})
+  }
 }
 
 /** 저장을 연속으로 제출한다: 저장 버튼 더블클릭 / 같은 자리 빠른 두 번 탭 / 제목 입력에서 Enter 3회 */
@@ -4260,9 +4537,13 @@ async function scenarioP03(origin) {
         // 새로고침할 수 있고, 아래 조건 대기만으로 판정하면 리스너를 늦게 다는 앱(5차 반박 검증의 BU-DELAY: 1초 뒤 등록)이 통과한다.
         // 다시 읽거나 다시 시도하지 않는다
         const unloadNow = await page.evaluate(() => window.__p2.beforeUnload().listeners)
-        // 새로고침 전 조건 대기(원인 기록): 입력 직후 없던 리스너가 최대 5초 안에 늦게 생기는지(늦은 등록), 끝내 안 생기는지를 가른다.
-        // 입력 직후 있었으면 곧바로 끝나 판정이 늦어지지 않는다. 판정 조건에서도 빼지 않았다(입력 직후 1개 이상이면 늘 참이라 결과를
-        // 바꾸지 않는다). 사용자 활성화(navigator.userActivation.hasBeenActive)도 함께 남긴다(브라우저는 조작이 없던 문서의
+        // 새로고침 전 조건 대기(원인 기록): 입력 직후 없던 리스너가 최대 5초 안에 늦게 생기는지(늦은 등록), 끝내 안 생기는지,
+        // 입력 직후 있던 리스너가 그 사이 사라져 5초 안에 다시 생기지 않는지(V2-N3)를 가른다. 입력 직후 있었고 그대로면 곧바로 끝나
+        // 판정이 늦어지지 않는다. 판정 조건에서도 빼지 않았다: 입력 직후 있던 리스너가 남아 있으면 늘 참이라 결과를 바꾸지 않지만,
+        // 사라져 다시 생기지 않았으면 거짓이라 X가 된다(그대로 새로고침하면 경고가 뜨지 않을 상태라 맞는 X다. 입력 직후 1개 이상만으로는
+        // 통과하지 않는다). 다만 이 갈래는 입력 직후 읽기와 이 대기 사이(수 ms)에 사라질 때만 나온다: 새로고침보다 늦게 사라지는
+        // 리스너(달고 10ms·50ms 뒤에 떼는 앱)는 이 대기로도 대화상자 수로도 가르지 못한다(7차 실측 통과, 머리말 P03).
+        // 사용자 활성화(navigator.userActivation.hasBeenActive)도 함께 남긴다(브라우저는 조작이 없던 문서의
         // beforeunload 확인을 생략할 수 있어, 4차 검증의 '33회 중 1회 대화상자 0회'(원인 미확인) 같은 일이 다시 나면 원인을 가르는 기록이
         // 된다). 새로고침은 한 번뿐이고 대화상자 0회를 다시 시도로 덮지 않는다
         const unloadArmed = await page
@@ -4272,7 +4553,13 @@ async function scenarioP03(origin) {
           ...window.__p2.beforeUnload(),
           activation: navigator.userActivation ? navigator.userActivation.hasBeenActive : null,
         }))
-        const unloadWaitText = !unloadArmed ? '5초 안에 생기지 않음' : unloadNow > 0 ? '확인' : '입력 직후에는 없다가 늦게 생김(늦은 등록)'
+        const unloadWaitText = !unloadArmed
+          ? unloadNow > 0
+            ? '입력 직후에는 있었으나 사라짐(5초 안에 다시 생기지 않음)'
+            : '5초 안에 생기지 않음'
+          : unloadNow > 0
+            ? '확인'
+            : '입력 직후에는 없다가 늦게 생김(늦은 등록)'
         bu0 = beforeUnloadCount(page)
         await page.reload()
         await waitForm(page, T.editHeading)
