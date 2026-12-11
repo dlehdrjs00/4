@@ -33,7 +33,9 @@
  *   P03  검증·이탈: 제목만 비움·가사만 공백·둘 다 비움·보이지 않는 문자만(U+200B·U+3164) → 필드 오류·첫 오류 포커스·쓰기 0회.
  *        일본어·이모지 저장. 신규·수정 × 앱 '취소'·브라우저 뒤로가기 × '머무르기'·'나가기'(+ 거절 뒤 재시도).
  *        원래 값으로 되돌린 폼·저장 성공 뒤 경고 없음, 저장 뒤 뒤로가기로 폼 재진입 없음, 직접 연 #/new·#/edit/<id> 취소.
- *        바꾼 수정 폼을 새로고침하면 beforeunload 확인 1회(새로고침 전에 앱의 beforeunload 리스너가 등록될 때까지 조건 대기, Y3-N4).
+ *        바꾼 수정 폼을 새로고침하면 beforeunload 확인 1회. 입력(fill)이 끝난 바로 다음에 대기 없이 잰 앱의 beforeunload 리스너가 1개
+ *        이상이어야 한다(Z3-N4: 리스너를 늦게 다는 앱을 조건 대기가 가리지 않게). 그 뒤 최대 5초 조건 대기는 판정이 아니라 원인 기록이다
+ *        (입력 직후 없던 리스너가 늦게 생김 / 끝내 안 생김, Y3-N4).
  *        320x568·360x640에서 제목만 채우고 '저장' → 가사 오류 문구가 고정 헤더 아래·화면 안에 보임(검토 R4-1).
  *        세로가 좁은 화면(가로 568x320, 글자 200% = html 32px 320x568, 확대 200% 근사 = CSS 뷰포트 160x284·180x320)에서 제출 →
  *        첫 오류 필드의 레이블·커서 줄·오류 문구가 고정 헤더 아래에 보이고, 이어서 입력한 글자가 보임(빈 줄 40개 가사의 커서 맨 앞·
@@ -123,7 +125,7 @@
  *   문서에 전달된 click(버튼 이름·event.detail·그때 주소·시각)과 Enter keydown(받은 요소·그때 주소), 마지막 input 이벤트 시각,
  *   beforeunload 대화상자 수(Playwright dialog 이벤트. 수락해 이동을 이어 간다), window의 beforeunload 리스너 등록·해제 수
  *   (addEventListener·removeEventListener를 감쌈). 기록은 문서 단위라 새로고침하면 비워진다.
- *   P03 1-4·1-5는 window.scrollBy·scrollTo·scroll과 Element.prototype.scrollIntoView 호출(인자, 전후 scrollY·보이는 영역 위치)도
+ *   P03 1-4~1-6은 window.scrollBy·scrollTo·scroll과 Element.prototype.scrollIntoView 호출(인자, 전후 scrollY·보이는 영역 위치)도
  *   기록한다(SCROLL_CALLS_INIT. 기록만 하고 원래 함수를 그대로 부른다).
  * - 연속 입력 점검(P02 연속 제출·P08 더블클릭·빠른 두 번 탭)은 두 번째 click이 문서에 전달됐을 때(event.detail 2 이상)만
  *   판정한다(Enter 연타는 Enter keydown 2회 이상, P08 '곡 수정' Enter는 두 번째 keydown이 수정 폼에 닿았을 때). 전달되지 않았으면
@@ -132,18 +134,23 @@
  *   수정 폼 저장 더블클릭이 맡는다.
  * - 시작 상태가 전제인 점검(P04 내린 채 검색·내린 채 즐겨찾기만 보기, P03 커서 줄 사례, P06 '곡 추가' 따라가기)은 전제(입력 전에
  *   결과 수 문구가 고정 검색창 밑에 숨어 있음, 제출 직전 커서 줄이 헤더에 가려짐, 창 크기 변경·끌기로 겹침이 바뀜 등)를 함께
- *   확인해, 전제 없이 결과만 맞으면 통과가 아니라 미검증으로 남긴다(결과가 틀리면 그대로 실패).
+ *   확인해, 전제 없이 결과만 맞으면 통과가 아니라 미검증으로 남긴다(결과가 틀리면 그대로 실패). P03 확대 사례가 마우스 휠로 보이는
+ *   영역을 옮겨 만드는 시작 상태(z1 탭·z3·z7·z8)도 같다: 휠 뒤 움직임을 조건 대기하다 시간 안에 움직이지 않으면 그 사실을 출력 줄에
+ *   남기고, 판정은 옮긴 자리를 다시 재는 전제 검사가 정한다(Z4-NF8).
  * - 화면 상태 판정(P03 필수 입력 오류·첫 오류 필드, P04·P05·P08·P09 검색·필터, P06·P08 실패 안내)은 고정 시간을 기다리지 않고
  *   기대 상태(카드 순서·검색 입력값·즐겨찾기만 보기·결과 수 문구, 오류 표시·포커스, 안내 표시)가 될 때까지 조건 대기한다(목록은
  *   최대 LIST_WAIT_MS). 시간 안에 되지 않으면 실패로 세고 그때 읽은 실제 상태를 남긴다. 스크롤 위치는 연속 프레임에서 scrollY가
  *   멈출 때까지 기다린 뒤 읽는다. 남은 고정 대기는 판정 기준이 아니다: 측정 매개변수(Enter 250ms 간격, 별 재탭·'안내 닫기' 탭
  *   600ms 간격), 조건이 참이 된 뒤 렌더 직후 효과(포커스 이동 등)를 위한 150ms, 일어나지 않아야 할 일을 지켜보는 관찰 창(두 번째
- *   제출 300ms, P09 수정 저장 뒤 추가 쓰기 150ms)이다. P03 1-4·1-5는 연속 프레임에서 scrollY와 보이는 영역(visualViewport) 위치·
+ *   제출 300ms, P09 수정 저장 뒤 추가 쓰기 150ms)이다. P03 1-4~1-6은 연속 프레임에서 scrollY와 보이는 영역(visualViewport) 위치·
  *   배율이 멈출 때까지 기다린 뒤 잰다. 예외로 P04 뷰어 가사 scrollTop 설정 뒤 150ms, P08 320x568 배치·390x400 저장 버튼 단계의
  *   스크롤 뒤 200ms는 이전부터 있던 고정 대기로, 아직 조건 대기로 바꾸지 않았다.
  *
  * 전제 조건: scripts/verify-e2e.mjs·verify-sw-update.mjs와 같다. Node 20 이상, 프로젝트 의존성 설치(npm ci), 전역 Playwright와
- * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 3분 5초 걸린다(이 환경 실측 3분 4초~3분 5초, 그중 P03 약 82초).
+ * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 3분~3분 20초
+ * 걸린다(P03 1-6 g1까지 넣은 이 환경 실측 3분 5초~3분 23초, 그중 P03 90~99초. 3분 5초는 기계가 새로 뜬 뒤 다른 검증 없이 돈
+ * 실행이다). 같은 기계에서 다른 검증이 함께 돌면 늘어 3분 34초~3분 42초, P03 101~114초였다(부하 평균 10~21에서 잰 실행이 3분 38초·
+ * 3분 42초).
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
@@ -438,7 +445,8 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  *   (clicks·keys 모두 window 캡처 단계에서 앱의 처리기보다 먼저 기록하므로, 앱이 버린 입력도 전달된 것으로 남는다)
  * - lastInputAt: 마지막 input 이벤트(검색어 입력 등) 시각(performance.now()). 입력에서 목록이 기대 상태가 되기까지 걸린 시간을 잰다
  * - beforeUnload(): window에 지금 등록된 beforeunload 리스너 수와 등록·해제 호출 수({ listeners, adds, removes }).
- *   window.addEventListener·removeEventListener를 감싸 센다. 새로고침 전에 앱이 경고를 걸었는지 조건 대기로 확인한다(P03)
+ *   window.addEventListener·removeEventListener를 감싸 센다. P03은 입력 직후 대기 없이 한 번 읽어 앱이 경고를 이미 걸었는지
+ *   보고(판정), 이어 조건 대기로 늦게라도 생기는지 기록한다(원인 기록)
  * - reset(): 기록을 비운다(시험할 동작 직전에 부른다)
  */
 const INIT_SCRIPT = `(() => {
@@ -488,7 +496,7 @@ const INIT_SCRIPT = `(() => {
   }, true);
   t.reset = () => { t.writes.length = 0; t.showModal.length = 0; t.clicks.length = 0; t.keys.length = 0; };
   // beforeunload 리스너 계측: window에 등록·해제된 beforeunload 리스너를 센다. 같은 리스너·capture를 두 번 등록해도
-  // 브라우저처럼 하나로 보고, signal로 해제된 것도 뺀다. 새로고침 전에 앱이 경고를 걸었는지 조건 대기로 확인하는 데 쓴다.
+  // 브라우저처럼 하나로 보고, signal로 해제된 것도 뺀다. 입력 직후 앱이 경고를 걸었는지 보는 데 쓴다(P03).
   // 문서 단위라 새로고침하면 새로 센다(reset()으로 비우지 않는다)
   const unload = { adds: 0, removes: 0, entries: [] };
   const winAdd = window.addEventListener, winRemove = window.removeEventListener;
@@ -3279,18 +3287,28 @@ async function scenarioP03(origin) {
     }, text)
   /**
    * 마우스 휠로 보이는 영역을 옮긴다(확대 상태에서는 보이는 영역이 먼저 움직이고 남는 몫이 문서 스크롤로 간다). 무엇이든 움직일 때까지
-   * 조건 대기한 뒤 멈춤을 기다린다. 휠을 굴리는 자리 (100, 300)은 보이는 영역 기준 좌표다
+   * 조건 대기한 뒤 멈춤을 기다린다. 휠을 굴리는 자리 (100, 300)은 보이는 영역 기준 좌표다.
+   * 움직였는지(LIST_WAIT_MS 안에 scrollY·보이는 영역 위끝·왼끝 중 하나라도 바뀜)를 돌려준다. 시간 초과를 삼키지 않고 돌려주는 까닭은
+   * 휠이 먹지 않았을 때 그 사실이 사례 출력 줄에 남게 하려는 것이다(Z4-NF8. 부르는 쪽이 env.wheelMoved에 두고 runCaretCase가 적는다).
+   * 판정은 이것으로 바꾸지 않는다. 이 함수를 쓰는 사례는 모두 옮긴 결과 자리를 제출 직전 전제로 다시 잰다: z1 탭·z8은 '저장'이 보이는
+   * 영역 안인지(panToSave의 env.ready), z3은 레이블이 보이는 영역 위로 다 나갔는지(zoomTop), z7은 보이는 영역이 오른쪽·아래로 1px 넘게
+   * 옮겨졌는지(pannedX). 그래서 움직이지 않았으면 전제가 깨져 미검증(결과가 맞음)이나 실패(결과가 틀림)가 되고 통과로 세지 않는다.
+   * 처음부터 그 자리라 움직일 몫이 없었다면(전제는 맞음) 같은 표시가 붙더라도 판정은 전제대로다
    */
   const wheelPan = async (page, dx, dy) => {
     const at = await page.evaluate(() => [window.scrollY, window.visualViewport.offsetTop, window.visualViewport.offsetLeft])
     await page.mouse.move(100, 300)
     await page.mouse.wheel(dx, dy)
-    await page
+    const moved = await page
       .waitForFunction((b) => window.scrollY !== b[0] || window.visualViewport.offsetTop !== b[1] || window.visualViewport.offsetLeft !== b[2], at, {
         timeout: LIST_WAIT_MS,
       })
-      .catch(() => {})
+      .then(
+        () => true,
+        () => false,
+      )
     await waitViewSettled(page)
+    return moved
   }
   /**
    * 확대한 뒤 보이는 영역을 오른쪽으로 dx만큼(휠 dx는 보이는 영역 이동량과 같은 CSS px였다) 옮겨 헤더 오른쪽 '저장'이 보이게 하고 탭할
@@ -3299,7 +3317,7 @@ async function scenarioP03(origin) {
    * visualViewport.offsetLeft를 378.67과 378로 프레임마다 번갈아 알려(실측) 멈춤 대기가 끝나지 않으므로 z8은 끝 앞으로 옮긴다
    */
   const panToSave = async (page, env, dx = 400) => {
-    await wheelPan(page, dx, 0)
+    env.wheelMoved = await wheelPan(page, dx, 0)
     const st = await page.evaluate((name) => {
       const target = Array.from(document.querySelectorAll('header button')).find((b) => b.textContent.replace(/\s+/g, ' ').trim() === name)
       const r = target.getBoundingClientRect()
@@ -3582,8 +3600,8 @@ async function scenarioP03(origin) {
         await keepFocusAt(page, 3)
         await page.evaluate(() => window.scrollTo(0, 0))
       },
-      async afterZoom(page) {
-        await wheelPan(page, 0, 450)
+      async afterZoom(page, env) {
+        env.wheelMoved = await wheelPan(page, 0, 450)
       },
     },
     {
@@ -3674,8 +3692,8 @@ async function scenarioP03(origin) {
         await keepFocusAt(page, 0)
         await page.evaluate(() => window.scrollTo(0, 0))
       },
-      async afterZoom(page) {
-        await wheelPan(page, 400, 150)
+      async afterZoom(page, env) {
+        env.wheelMoved = await wheelPan(page, 400, 150)
       },
     },
     {
@@ -3802,7 +3820,8 @@ async function scenarioP03(origin) {
         () => true,
         () => false,
       )
-      const env = { ready: true, readyText: '', zoomOk: true, zoom }
+      // wheelMoved: 휠로 보이는 영역을 옮기는 사례(z1 탭·z3·z7·z8)만 afterZoom에서 true·false(wheelPan 설명)로 채운다. 나머지는 null
+      const env = { ready: true, readyText: '', zoomOk: true, zoom, wheelMoved: null }
       await sc.prepare(page, env, cond)
       if (zoom) {
         const cdp = await context.newCDPSession(page)
@@ -3915,7 +3934,9 @@ async function scenarioP03(origin) {
           ? `; '${arg.typed}' 입력 → 오류 문구 사라짐 ${typed.cleared}, ${fieldPartText(typed.view, 'caret')}(scrollY ${typed.view.scrollY}) 보임=${fieldPartVisible(typed.view, 'caret')}`
           : '') +
         `, ${describeWrites(s)}, 주소 ${s.hash}` +
-        `${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${env.zoomOk ? '' : ' [확대가 적용되지 않음]'}${preStill && still && (typed === null || typed.still) ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`
+        `${fontOk ? '' : ' [글자 크기가 적용되지 않음]'}${env.zoomOk ? '' : ' [확대가 적용되지 않음]'}` +
+        `${env.wheelMoved === false ? ` [휠로 움직이지 않음: ${LIST_WAIT_MS}ms 안에 scrollY·보이는 영역 위끝·왼끝이 그대로]` : ''}` +
+        `${preStill && still && (typed === null || typed.still) ? '' : ' [스크롤이 멈추지 않음]'}${waitNote(shown)}`
       if (ok && !preOk) blocked(id, `${text} → 제출 직전 상태가 이 사례의 전제가 아니어서 시험하지 못함(미검증)`)
       else if (ok && !measured) {
         const why = calls === null || resave?.measured === false ? '앱 스크롤 호출 기록이 없어' : '커서 줄 줄 상자와 거울 글자 상자가 어긋나'
@@ -4232,11 +4253,18 @@ async function scenarioP03(origin) {
         )
         await openEditFromViewer(page)
         await fillForm(page, { title: `${target.title} 변경 중` })
-        // 새로고침 전에 앱이 beforeunload 리스너를 등록했는지 조건 대기로 확인한다(INIT_SCRIPT의 beforeUnload 계측).
-        // 4차 검증에서 33회 중 1회 대화상자 0회가 나왔다(원인 미확인). 리스너가 생긴 것을 본 뒤에 새로고침해야 대화상자 0회를
-        // '입력이 처리되기 전에 새로고침했다'는 시험 쪽 순서 문제와 가를 수 있다. 사용자 활성화(navigator.userActivation.hasBeenActive)도
-        // 함께 남긴다(브라우저는 조작이 없던 문서의 beforeunload 확인을 생략할 수 있어, 0회가 나오면 원인을 가르는 기록이 된다).
-        // 다시 시도해 0회를 덮지 않는다: 새로고침은 한 번뿐이고, 리스너가 시간 안에 생기지 않거나 대화상자가 0회면 그대로 X다
+        // 입력 직후 리스너(판정, Z3-N4). fill이 끝난 바로 다음 평가에서 대기 없이 리스너 수를 한 번 읽는다(INIT_SCRIPT의 beforeUnload
+        // 계측). 입력(input 이벤트)은 React에서 이산(discrete) 이벤트라 그 렌더의 useEffect(useLeaveGuard의 리스너 등록)가 같은 작업
+        // 안에서 동기로 끝난다. 그래서 맞는 앱이면 fill이 끝났을 때 리스너가 이미 있다(6차 실측: 이 순서를 따른 하네스로 보통 100회·
+        // CPU 4배 느림 50회·다른 verify-phase2와 동시 50회 모두 1개, 0개 0회). 0개면 X다: 사용자는 입력한 바로 다음 순간에도
+        // 새로고침할 수 있고, 아래 조건 대기만으로 판정하면 리스너를 늦게 다는 앱(5차 반박 검증의 BU-DELAY: 1초 뒤 등록)이 통과한다.
+        // 다시 읽거나 다시 시도하지 않는다
+        const unloadNow = await page.evaluate(() => window.__p2.beforeUnload().listeners)
+        // 새로고침 전 조건 대기(원인 기록): 입력 직후 없던 리스너가 최대 5초 안에 늦게 생기는지(늦은 등록), 끝내 안 생기는지를 가른다.
+        // 입력 직후 있었으면 곧바로 끝나 판정이 늦어지지 않는다. 판정 조건에서도 빼지 않았다(입력 직후 1개 이상이면 늘 참이라 결과를
+        // 바꾸지 않는다). 사용자 활성화(navigator.userActivation.hasBeenActive)도 함께 남긴다(브라우저는 조작이 없던 문서의
+        // beforeunload 확인을 생략할 수 있어, 4차 검증의 '33회 중 1회 대화상자 0회'(원인 미확인) 같은 일이 다시 나면 원인을 가르는 기록이
+        // 된다). 새로고침은 한 번뿐이고 대화상자 0회를 다시 시도로 덮지 않는다
         const unloadArmed = await page
           .waitForFunction(() => window.__p2.beforeUnload().listeners > 0, undefined, { timeout: 5000 })
           .then(() => true, () => false)
@@ -4244,15 +4272,21 @@ async function scenarioP03(origin) {
           ...window.__p2.beforeUnload(),
           activation: navigator.userActivation ? navigator.userActivation.hasBeenActive : null,
         }))
+        const unloadWaitText = !unloadArmed ? '5초 안에 생기지 않음' : unloadNow > 0 ? '확인' : '입력 직후에는 없다가 늦게 생김(늦은 등록)'
         bu0 = beforeUnloadCount(page)
         await page.reload()
         await waitForm(page, T.editHeading)
         s = await readScreen(page)
         expectThat(
           id,
-          unloadArmed && beforeUnloadCount(page) === bu0 + 1 && s.fields.title.value === target.title && s.raw === LEGACY_SONGS_RAW,
+          unloadNow > 0 &&
+            unloadArmed &&
+            beforeUnloadCount(page) === bu0 + 1 &&
+            s.fields.title.value === target.title &&
+            s.raw === LEGACY_SONGS_RAW,
           `수정 폼 변경 중 새로고침(문서를 떠나는 이동) → 브라우저 기본 확인(beforeunload) ${beforeUnloadCount(page) - bu0}회 → 수락 → 저장 없이 다시 열림(제목 "${s.fields.title.value}"); ` +
-            `새로고침 전 조건 대기: beforeunload 리스너 ${unload.listeners}개(등록 ${unload.adds}·해제 ${unload.removes}회) ${unloadArmed ? '확인' : '5초 안에 생기지 않음'}, 사용자 활성화 ${unload.activation}`,
+            `입력 직후(대기 없이) beforeunload 리스너 ${unloadNow}개(1개 이상이어야 함), ` +
+            `새로고침 전 조건 대기(원인 기록): beforeunload 리스너 ${unload.listeners}개(등록 ${unload.adds}·해제 ${unload.removes}회) ${unloadWaitText}, 사용자 활성화 ${unload.activation}`,
         )
       },
       '원복·beforeunload',

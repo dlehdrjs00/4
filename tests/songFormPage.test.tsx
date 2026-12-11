@@ -1733,6 +1733,254 @@ describe('필수값 검사(QA 03)', () => {
         viewportTop: null,
         shows: { label: true, input: true, error: true },
       },
+      // ── 경계 고정(6차 정리, 5차 반박 검증 Z3-N1·Z3-N2) ──
+      // 5차 수정이 들인 기준값 둘(보이는 영역을 옮길 수 있다고 보는 기준 1px, 고치지 않는 어긋남 1px)은 위 사례만으로는 값을 바꿔도
+      // vitest가 모두 통과했다(Z3-N1: 기준 '2px 이상'·'0 초과' 변이, Z3-N2: 허용 오차 2 변이). 아래 사례는 기준값 바로 위·아래에서
+      // 결과가 갈리는 배치이고, 기대값은 점검표 9절 `화면 키보드와 필수 입력 오류 위치` 행의 규칙에서 낸다.
+      // - ①: 레이블~커서 줄이 한 화면에 들어가면 레이블부터, 아니면 커서 줄부터 보인다. 보이는 영역을 옮길 수 있으면 판단 기준 한
+      //   화면(min(보이는 높이, layout viewport 높이 - 헤더 아래끝 57) - 8)으로, 옮길 수 없으면 지금 한 화면(57 + 8 ~ 보이는 영역
+      //   아래끝)으로 판단한다. '옮길 수 있음'은 보이는 영역이 layout viewport보다 1px 이상 작을 때다(앱 movableViewport와
+      //   revealInvalidField 1 주석의 정의. 점검표 ①은 '작아 보이는 영역을 옮길 수 있으면'이라고만 적고 1px 기준은 적지 않는다)
+      // - ②: 위쪽은 맞출 자리와 1px 이하로 어긋나면 고치지 않는다(보이는 영역을 옮길 수 있을 때는 아래쪽도). 그래서 어긋남이 정확히
+      //   1px면 그대로 두고 1.25px면 고친다. 옮길 수 없을 때(일반 경로) 아래쪽은 허용 오차 없이 맞춘다. 고칠 때 문서 스크롤 양은 위
+      //   사례들처럼 바깥쪽으로 반올림한 정수이고, 보이는 영역 위끝은 위끝 맞춤이면 내림·아래끝 맞춤이면 올림한 정수 자리다
+      // 허용 오차를 쓰는 자리는 (가) 문서 스크롤 위끝, (나) 문서 스크롤 아래끝, (다) 보이는 영역 위끝 조건, (라) 보이는 영역 옮김 생략
+      // 조건, (마) 보이는 영역 아래끝 조건이다. 자리마다 '정확히 1px면 그대로'와 '1.25px면 고침'을 둔다
+      {
+        // layout viewport 131, 보이는 높이 130(확대 131/130배): 1px 작아 옮길 수 있다. 판단 기준 한 화면 min(130, 131 - 57) - 8 = 66,
+        // 지금 한 화면 130 - 65 = 65. 레이블 위끝 52 ~ 커서 줄(빈 칸 첫 줄 91.75~117.75) 아래끝 = 65.75는 판단 기준에는 들고 지금 한
+        // 화면에는 들지 않아 두 경로가 갈린다. 옮길 수 있으므로 ①대로 레이블을 지켜 레이블 위끝을 한 화면 위끝 65로 내린다(scrollBy(-13)).
+        // 그러면 커서 줄 아래끝 130.75가 보이는 영역 아래끝 130보다 0.75px 아래인데 ②의 허용 오차 안이라 보이는 영역은 옮기지 않는다.
+        // 기준을 '2px 이상'·'1px 초과'로 바꾸면 지금 한 화면으로 판단해 레이블을 버리고, 커서 줄은 이미 한 화면 안이라 움직이지 않아
+        // 레이블이 헤더 밑에 남는다(Chromium Z3 실측 g1like 390x131·390x132 확대 1.01배, 보이는 높이 129.70·130.69: 원래 앱은 레이블을
+        // 64·65px로 내렸고 '2px 이상' 변이는 움직이지 않았다)
+        name: 'Z3-N1 옮길 수 있음 기준 1px 작음: 보이는 영역이 layout viewport보다 정확히 1px 작으면 옮길 수 있는 것으로 보고 판단 기준 한 화면으로 레이블을 지킨다',
+        title: '제목',
+        layoutHeight: 131,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: (390 * 130) / 131, height: 130 },
+        scrollRoom: [-325, 0],
+        label: [52, 72],
+        control: [79.75, 135.75],
+        error: [143.75, 163],
+        scrollTop: -13,
+        viewportTop: null,
+        shows: { label: true, input: false, error: false },
+      },
+      {
+        // 위 사례에서 보이는 높이만 130.5(layout viewport보다 0.5px 작음): 1px 미만이라 옮길 수 없는 것(일반 경로)으로 본다. 지금 한
+        // 화면 130.5 - 65 = 65.5에 레이블~커서 줄 65.75가 들지 않아 ①대로 커서 줄부터인데, 커서 줄(91.75~117.75)이 이미 한 화면 안이라
+        // 움직이지 않는다(레이블은 헤더 밑에 남는다). 기준을 '0 초과'·'0.5px 이상'으로 바꾸면 옮길 수 있다고 보아 판단 기준 한 화면
+        // 66으로 레이블을 지키려 scrollBy(-13)를 부른다(Chromium Z3 실측 g1like 390x131 확대 1.001배, 보이는 높이 130.87: 원래 앱은
+        // 움직이지 않았고 '0 초과' 변이는 레이블을 65px로 내렸다)
+        name: 'Z3-N1 옮길 수 있음 기준 0.5px 작음: 보이는 영역이 layout viewport보다 1px 미만 작으면 일반 경로로 보고 지금 한 화면에 들지 않는 레이블은 지키지 않는다',
+        title: '제목',
+        layoutHeight: 131,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: (390 * 130.5) / 131, height: 130.5 },
+        scrollRoom: [-325, 0],
+        label: [52, 72],
+        control: [79.75, 135.75],
+        error: [143.75, 163],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: false, input: true, error: false },
+      },
+      {
+        // layout viewport 132, 보이는 높이 130.5(1.5px 작음): 옮길 수 있다. 판단 기준 한 화면 min(130.5, 132 - 57) - 8 = 67에 레이블~커서
+        // 줄 65.75가 들어 레이블을 65로 내린다(scrollBy(-13)). 커서 줄 아래끝 130.75는 보이는 영역 아래끝 130.5보다 0.25px 아래로 허용
+        // 오차 안. 기준을 '2px 이상'으로 바꾸면 지금 한 화면 65.5로 판단해 움직이지 않는다
+        name: 'Z3-N1 옮길 수 있음 기준 1.5px 작음: 보이는 영역이 layout viewport보다 1.5px 작으면 옮길 수 있는 것으로 보고 판단 기준 한 화면으로 레이블을 지킨다',
+        title: '제목',
+        layoutHeight: 132,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: (390 * 130.5) / 132, height: 130.5 },
+        scrollRoom: [-325, 0],
+        label: [52, 72],
+        control: [79.75, 135.75],
+        error: [143.75, 163],
+        scrollTop: -13,
+        viewportTop: null,
+        shows: { label: true, input: false, error: false },
+      },
+      {
+        // (가) 문서 스크롤 위끝, 일반 경로(568x320): 빈 줄 40개 앞 커서라 레이블~커서 줄(64~130)만 지키고 문구는 멀다(그래서 이미 보임이
+        // 아니다). 레이블 위끝 64가 한 화면 위끝 65보다 정확히 1px 위라 ②대로 고치지 않는다(조건을 1px 이상('>=')으로 바꾸거나 허용
+        // 오차 0이면 scrollBy(-1))
+        name: 'Z3-N2 허용 오차 (가) 문서 위끝 1px: 일반 경로에서 레이블 위끝이 한 화면 위끝보다 정확히 1px 위면 문서를 옮기지 않는다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        layoutHeight: 320,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 568, height: 320 },
+        scrollRoom: [-300, 300],
+        label: [64, 84],
+        control: [92, 1182],
+        error: [1190, 1209.25],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // 위 사례에서 1.25px 위(레이블 63.75): 1px를 넘으므로 고친다. 레이블 위끝을 한 화면 위끝 65에 맞추되 가리지 않게 바깥쪽으로
+        // 반올림해 scrollBy(-2)(레이블 65.75). 허용 오차 2면 움직이지 않는다. 다시 저장하면 레이블이 한 화면 안이라 움직이지 않는다
+        name: 'Z3-N2 허용 오차 (가) 문서 위끝 1.25px: 일반 경로에서 레이블 위끝이 한 화면 위끝보다 1.25px 위면 문서를 옮겨 맞춘다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        layoutHeight: 320,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 568, height: 320 },
+        scrollRoom: [-300, 300],
+        label: [63.75, 83.75],
+        control: [91.75, 1181.75],
+        error: [1189.75, 1209],
+        scrollTop: -2,
+        viewportTop: null,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // (나) 문서 스크롤 아래끝, 확대 2배(보이는 영역 0~422, 옮길 수 있음), 문서는 위아래로 움직일 수 있다: 레이블~문구(80~423)가
+        // 판단 기준 한 화면 414에 들어 문구까지 지키는데 문구 아래끝 423이 보이는 영역 아래끝 422보다 정확히 1px 아래다. 옮길 수 있을
+        // 때는 ②대로 아래쪽도 1px 이하는 고치지 않으므로 문서도 보이는 영역도 옮기지 않는다(조건을 1px 이상으로 바꾸거나 허용 오차
+        // 0이면 scrollBy(1))
+        name: 'Z3-N2 허용 오차 (나) 문서 아래끝 1px: 확대 상태에서 문구 아래끝이 보이는 영역 아래끝보다 정확히 1px 아래면 문서를 옮기지 않는다',
+        title: '제목',
+        layoutHeight: 844,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [-300, 300],
+        label: [80, 100],
+        control: [108, 396],
+        error: [404, 423],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // 위 사례에서 문구 아래끝 423.25(1.25px 아래): 고친다. 문서가 움직일 수 있어 아래끝을 보이는 영역 아래끝에 맞추며 바깥쪽으로
+        // 반올림해 scrollBy(2), 문구까지 다 보여 보이는 영역은 옮기지 않는다. 허용 오차 2면 움직이지 않고, (나)의 허용 오차만 2로
+        // 바꾸면 문서 대신 보이는 영역을 표지로 옮긴다(Chromium Z3 실측 re-nudge-2-z2-empty-390x600: 커서 줄 아래끝이 보이는 영역
+        // 아래로 2px 나가 있을 때 원래 앱은 scrollBy(2), 허용 오차 2 변이는 움직이지 않았다)
+        name: 'Z3-N2 허용 오차 (나) 문서 아래끝 1.25px: 확대 상태에서 문구 아래끝이 보이는 영역 아래끝보다 1.25px 아래면 문서를 옮겨 맞춘다',
+        title: '제목',
+        layoutHeight: 844,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [-300, 300],
+        label: [80, 100],
+        control: [108, 396],
+        error: [404, 423.25],
+        scrollTop: 2,
+        viewportTop: null,
+        shows: { label: true, input: true, error: true },
+      },
+      {
+        // (나) 일반 경로에는 아래끝 허용 오차가 없다: 문구 아래끝이 0.25px만 나가 있어도 바깥쪽으로 반올림한 1px를 스크롤해 다 보인다
+        // (위의 0.6px 사례보다 작은 어긋남. 일반 경로의 아래끝을 0.5px까지 그대로 두게 바꾸면 움직이지 않는다)
+        name: 'Z3-N2 허용 오차 (나) 일반 경로 아래끝 0.25px: 일반 경로에서는 문구 아래끝이 0.25px만 나가 있어도 문서를 1px 옮겨 다 보인다',
+        title: '제목만 있음',
+        layoutHeight: 568,
+        viewport: null,
+        scrollRoom: [-300, 300],
+        label: [300, 320],
+        control: [328, 540.25],
+        error: [548.25, 568.25],
+        scrollTop: 1,
+        viewportTop: null,
+        shows: { label: true, input: true, error: true },
+      },
+      {
+        // (다) 보이는 영역 위끝 조건, 확대 2배(보이는 영역 0~422, 헤더 보임): 빈 줄 40개 앞 커서라 레이블~커서 줄(64~130)만 지킨다. 레이블
+        // 위끝 64가 한 화면 위끝 65보다 정확히 1px 위라 ②대로 문서((가))도 보이는 영역도 옮기지 않는다. 보이는 영역 단계의 조건을 1px
+        // 이상('<=')으로 바꾸거나 허용 오차 0이면 위끝 맞춤 자리 floor(64 - 8) = 56으로 보이는 영역을 56px 내린다
+        name: 'Z3-N2 허용 오차 (다) 보이는 영역 위끝 1px: 확대 상태에서 레이블 위끝이 한 화면 위끝보다 정확히 1px 위면 문서도 보이는 영역도 옮기지 않는다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        layoutHeight: 844,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [-300, 300],
+        label: [64, 84],
+        control: [92, 1182],
+        error: [1190, 1209.25],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // (다) 확대 2배, 보이는 영역 300~722(헤더는 위로 벗어남), 문서는 맨 위에 막힘: 레이블 위끝 306.75가 한 화면 위끝 308보다 1.25px
+        // 위라 고친다. 문서 스크롤 scrollBy(-2)는 막혀 효과가 없고, 같은 처리기에서 다시 재어 보이는 영역 위끝을 floor(306.75 - 8) = 298로
+        // 옮긴다(레이블이 보이는 영역 위끝 + 8.75). (다)의 허용 오차를 2로 바꾸면 보이는 영역을 옮기지 않아 레이블이 여백 안에 남는다.
+        // 다시 저장하면 레이블이 한 화면 안이라 움직이지 않는다
+        name: 'Z3-N2 허용 오차 (다) 보이는 영역 위끝 1.25px: 문서가 막힌 확대 상태에서 레이블 위끝이 한 화면 위끝보다 1.25px 위면 보이는 영역을 옮겨 맞춘다',
+        title: '제목',
+        lyrics: { value: '\n'.repeat(40), caret: 0 },
+        layoutHeight: 844,
+        viewport: { offsetTop: 300, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [0, 300],
+        label: [306.75, 326.75],
+        control: [334.75, 1424.75],
+        error: [1432.75, 1452],
+        scrollTop: -2,
+        viewportTop: 298,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // (라) 보이는 영역 옮김 생략 조건, 보이는 높이 40px(판단 기준 한 화면 32): 제목 칸(65~113, 48px)이 판단 기준보다 커서 위끝 맞춤
+        // 자리 floor(65 - 8) = 57을 구하는데, 보이는 영역 위끝 56과 정확히 1px 차이라 ②대로 옮기지 않는다(조건을 1px 미만('<')으로
+        // 바꾸거나 허용 오차 0이면 표지로 57에 옮긴다)
+        name: 'Z3-N2 허용 오차 (라) 옮김 생략 1px: 보이는 영역 위끝 맞춤 자리가 지금 위끝과 정확히 1px 차이면 보이는 영역을 옮기지 않는다',
+        title: '',
+        layoutHeight: 320,
+        viewport: { offsetTop: 56, offsetLeft: 0, width: 142, height: 40 },
+        scrollRoom: [0, 304],
+        label: [37, 57],
+        control: [65, 113],
+        error: [121, 140.25],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: false, input: false, error: false },
+      },
+      {
+        // 위 사례에서 보이는 영역 위끝 55.75(1.25px 차이): 옮긴다. 표지로 57에 옮겨 칸 위끝이 보이는 영역 위끝 + 8에 온다(칸이 보이는
+        // 높이보다 커서 아래는 잘린다). (라)의 허용 오차를 2로 바꾸면 옮기지 않는다. 다시 저장하면 차이 0이라 움직이지 않는다
+        name: 'Z3-N2 허용 오차 (라) 옮김 생략 1.25px: 보이는 영역 위끝 맞춤 자리가 지금 위끝과 1.25px 차이면 보이는 영역을 옮긴다',
+        title: '',
+        layoutHeight: 320,
+        viewport: { offsetTop: 55.75, offsetLeft: 0, width: 142, height: 40 },
+        scrollRoom: [0, 304],
+        label: [37, 57],
+        control: [65, 113],
+        error: [121, 140.25],
+        scrollTop: null,
+        viewportTop: 57,
+        shows: { label: false, input: false, error: false },
+      },
+      {
+        // (마) 보이는 영역 아래끝 조건, Chromium 390x844 확대 2배 빈 가사 배치(레이블 377~397, 칸 405~693), 문서 스크롤 범위 0, 보이는
+        // 영역 297~719: 레이블~문구가 판단 기준 한 화면 414에 들어 문구까지 지키는데, 문구 아래끝 720이 보이는 영역 아래끝보다 정확히
+        // 1px 아래라 ②대로 문서도 보이는 영역도 옮기지 않는다(조건을 1px 이상('>=')으로 바꾸거나 허용 오차 0이면 보이는 영역을 298로
+        // 옮긴다)
+        name: 'Z3-N2 허용 오차 (마) 보이는 영역 아래끝 1px: 문서가 막힌 확대 상태에서 문구 아래끝이 보이는 영역 아래끝보다 정확히 1px 아래면 보이는 영역을 옮기지 않는다',
+        title: '제목',
+        layoutHeight: 844,
+        viewport: { offsetTop: 297, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [0, 0],
+        label: [377, 397],
+        control: [405, 693],
+        error: [701, 720],
+        scrollTop: null,
+        viewportTop: null,
+        shows: { label: true, input: true, error: false },
+      },
+      {
+        // 위 배치에서 문구 아래끝 720.25(1.25px 아래, Chromium Z3 실측 re-wheel-2-z2-empty-390x844와 같은 수치): 고친다. 문서 스크롤
+        // scrollBy(2)는 막혀 효과가 없고, 보이는 영역 위끝을 ceil(720.25 - 422) = 299로 내려 문구까지 다 보인다(실측도 297 → 299).
+        // 허용 오차 2면(실측 변이도) 움직이지 않는다. 다시 저장하면 다 보여 움직이지 않는다
+        name: 'Z3-N2 허용 오차 (마) 보이는 영역 아래끝 1.25px: 문서가 막힌 확대 상태에서 문구 아래끝이 보이는 영역 아래끝보다 1.25px 아래면 보이는 영역을 옮겨 맞춘다',
+        title: '제목',
+        layoutHeight: 844,
+        viewport: { offsetTop: 297, offsetLeft: 0, width: 195, height: 422 },
+        scrollRoom: [0, 0],
+        label: [377, 397],
+        control: [405, 693],
+        error: [701, 720.25],
+        scrollTop: 2,
+        viewportTop: 299,
+        shows: { label: true, input: true, error: true },
+      },
     ])('보이는 영역 옮기기: $name', async (c) => {
       seed([SONG_B])
       await openNewDirect()
@@ -1873,6 +2121,80 @@ describe('필수값 검사(QA 03)', () => {
         document.removeEventListener('input', onInput, true)
         document.removeEventListener('beforeinput', onInput, true)
       }
+    })
+
+    // ── 이미 보임 경계(6차 정리, 5차 반박 검증 Z3-N3) ──
+    // 점검표 9절 ②: 레이블·커서 줄·문구가 이미 모두 헤더·키보드에 가리지 않고 보이면 화면이 움직이지 않는다. 8px 여백은 움직일 때만
+    // 두므로 레이블이 헤더 바로 아래에 붙어 있어도 보이면 그대로다. 보임은 여백 없이 보이는 영역(헤더 아래끝과 보이는 영역 위끝 중
+    // 아래 ~ 보이는 영역 아래끝) 안이므로, 레이블 위끝이 헤더 아래끝에, 문구 아래끝이 보이는 영역 아래끝에 정확히 닿은 배치도 이미
+    // 보임이다. 경계 비교를 엄격하게(위끝 초과·아래끝 미만) 바꿔도 위 표는 모두 통과했다(Z3-N3). 이 배치에서는 그 변이가 레이블을
+    // 여백 자리로 내리려 scrollBy(-8)를 불러 문구를 밀어낸다(Chromium Z3 실측 flushpad 390x600·390x844: 레이블 위끝이 헤더 아래끝
+    // 57에 닿은 배치에서 원래 앱은 스크롤 0회, 엄격 비교 변이는 문서 스크롤 320 → 312). 위끝과 아래끝을 따로 엄격하게 바꾼 변이도
+    // 잡도록 두 끝을 함께 경계에 둔다. 화면을 움직이는 API(scrollBy·scrollTo·scrollIntoView)와 보이는 영역 표지를 모두 지켜본다
+    interface ShownEdgeCase {
+      name: string
+      /** layout viewport 높이(innerHeight = document.documentElement.clientHeight) */
+      layoutHeight: number
+      viewport: { offsetTop: number; offsetLeft: number; width: number; height: number }
+      label: Span
+      control: Span
+      error: Span
+    }
+
+    it.each<ShownEdgeCase>([
+      {
+        // 일반 경로(보이는 영역 = layout viewport 0~568): 레이블 57~77, 커서 줄(빈 칸 첫 줄) 97~123, 문구 548~568
+        name: '일반 경로: 레이블 위끝이 헤더 아래끝(57)에, 문구 아래끝이 화면 아래끝(568)에 닿아 있으면 움직이지 않는다',
+        layoutHeight: 568,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 390, height: 568 },
+        label: [57, 77],
+        control: [85, 540],
+        error: [548, 568],
+      },
+      {
+        // 확대 2배(보이는 영역 0~422, 옮길 수 있음): 레이블 57~77, 커서 줄 97~123, 문구 403~422. 엄격 비교 변이는 scrollBy(-8) 뒤
+        // 밀려난 문구 아래끝(430)을 보이려고 보이는 영역까지 옮긴다
+        name: '확대 상태: 레이블 위끝이 헤더 아래끝(57)에, 문구 아래끝이 보이는 영역 아래끝(422)에 닿아 있으면 문서도 보이는 영역도 움직이지 않는다',
+        layoutHeight: 844,
+        viewport: { offsetTop: 0, offsetLeft: 0, width: 195, height: 422 },
+        label: [57, 77],
+        control: [85, 395],
+        error: [403, 422],
+      },
+    ])('이미 보임 경계(Z3-N3): $name', async (c) => {
+      seed([SONG_B])
+      await openNewDirect()
+      await type('곡 제목', '제목')
+      Object.assign(field('가사').style, {
+        borderTopWidth: '0px',
+        paddingTop: `${PADDING_TOP}px`,
+        lineHeight: `${LINE_HEIGHT}px`,
+      })
+      const control = field('가사')
+      vi.stubGlobal('innerHeight', c.layoutHeight)
+      const viewport = { ...c.viewport }
+      vi.stubGlobal('visualViewport', viewport)
+      placeInvalidField(control, c)
+      layOutClientHeights(c.layoutHeight)
+      // 움직이면 안 되는 사례라 흉내 없이 부름만 센다
+      const scrollBy = vi.spyOn(window, 'scrollBy').mockImplementation(() => {})
+      const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+      const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+      const bodyChildren = watchBodyChildren()
+
+      // 저장한 뒤와 같은 상태에서 다시 저장한 뒤 모두
+      for (let round = 0; round < 2; round++) {
+        await save()
+        expect(document.activeElement).toBe(control)
+        // 문구가 그려져 있어야 문구 아래끝 경계를 본 것이다
+        expect(document.getElementById(control.getAttribute('aria-describedby') ?? '')?.textContent).toBe('가사를 입력해 주세요.')
+        expect(scrollBy).not.toHaveBeenCalled()
+        expect(scrollTo).not.toHaveBeenCalled()
+        expect(scrollIntoView).not.toHaveBeenCalled()
+      }
+      // 보이는 영역 표지(body 끝의 div)를 붙인 적이 없다. 커서 줄을 재는 복제 칸(textarea)만 붙였다 바로 지운다
+      expect(bodyChildren().filter((node) => node.nodeName !== 'TEXTAREA')).toEqual([])
+      expect(viewport).toEqual(c.viewport)
     })
 
     // ── 칸 안 커서 드러내기(가사 칸이 안에서 넘칠 때) ──
