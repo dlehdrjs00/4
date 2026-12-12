@@ -19,6 +19,22 @@
  * 화면이 보여 주는 경로는 location.hash가 아니라 이 모듈이 '확정한' 항목이다. 작성 중인 폼이 이탈을 막는 동안
  * 브라우저 이동이 오면 화면을 바꾸지 않고 주소를 원래 항목으로 되돌린 뒤 폼에 알린다(setNavigationBlocker).
  *
+ * 지키는 규칙: 폼이 이동을 막는 동안(shouldBlock()이 참) 브라우저 이동 이벤트는 확정 항목을 바꾸지 않는다.
+ * 확정 항목이 바뀌는 길은 셋뿐이다. ① 앱 이동(pushEntry·replaceEntry) ② 막지 않는 동안의 브라우저 이동
+ * ③ 폼이 '나가기'를 고른 뒤 부른 proceed(). 그래서 되돌리는 중에 또 다른 항목에 도착해도(주 스레드가 바쁜 동안 두 번
+ * 누른 뒤로가기, 순번이 겹친 기록에서 되돌리기가 다른 항목에 닿은 경우) 그 항목을 다시 막고(다시 막기), 그래도 확정
+ * 항목에 돌아오지 못하는 예외 상황(같은 순번·다른 주소의 항목에 도착, 다시 막기 한도 초과)에서는 기록을 더 움직이지
+ * 않고 화면·초안을 그대로 둔 채 묻는다(멈춤).
+ *
+ * 도착과 짝 이벤트: 브라우저가 다른 기록 항목으로 옮길 때마다 popstate가 한 번 오고, 그 처리기에서 location·
+ * history.state는 이미 도착한 항목이다. hashchange는 조각(해시)이 바뀐 이동에서만 그 popstate 뒤에 따로 온다(HTML 표준의
+ * 기록 단계 적용 절차. jsdom도 이 순서로 보낸다. 헤드리스 Chromium에서 CDP 기록 이동·page.goBack·history.go로 확인했다.
+ * Firefox·Safari는 미검증). 그래서 popstate는 언제나 새 도착으로 보고, 되돌리는 중·멈춤 중에 기억한 항목과 위치(해시·
+ * 순번)가 같다고 같은 도착의 짝 이벤트로 무시하는 것은 hashchange뿐이다(pageshow·구독 시작 때 맞추기도 지금 위치를 다시
+ * 확인할 뿐이라 같은 비교를 한다). 같은 해시·순번의 항목이 둘 이상 생긴 기록(같은 주소를 주소창에서 두 번 열어 state 없는
+ * 항목이 쌓인 경우 등)에서는 되돌리기가 막은 항목과 해시·순번이 같은 다른 항목에 닿을 수 있다. 그 도착의 popstate까지
+ * 짝 이벤트로 버리면 되돌리기가 끝나지 않아 주소와 화면이 어긋난 채 '나가기'·저장 뒤 이동이 미뤄진다.
+ *
  * 항목은 해시와 순번으로 가린다. 같은 해시라도 순번이 다르면 다른 기록 항목이다(목록 → 곡 추가 → 주소 '#/' 열기 →
  * 곡 추가로 생긴 '#/new' 두 개 등). 화면은 경로를 useRoute로, 확정 항목의 순번을 useRouteEntryIdx로 구독하고,
  * 작성 중인 폼은 순번을 key에 넣어 다른 기록 항목에 도착하면 새로 시작한다(App.tsx).
@@ -161,13 +177,49 @@ const listeners = new Set<() => void>()
 let blocker: NavigationBlocker | null = null
 
 /**
- * 막은 브라우저 이동을 되돌리는 중이면 그 이동이 도착했던 항목.
- * history.go()는 비동기라 되돌리기가 끝날 때까지 오는 이동 이벤트(같은 이동의 hashchange 포함)를 무시한다.
+ * 막은 브라우저 이동을 되돌리는 중이면 그 이동이 도착했던 항목(되돌리기의 출발점).
+ * history.go()는 비동기라 되돌리기가 끝날 때까지 기다린다. 그동안 이 항목과 위치(해시·순번)가 같은 hashchange(막은
+ * 이동의 짝 이벤트)는 무시한다. popstate는 위치가 같아도 새 도착으로 본다(순번이 겹친 기록에서 되돌리기가 이 항목과
+ * 해시·순번이 같은 다른 항목에 닿은 경우. 모듈 머리말 '도착과 짝 이벤트').
+ * 되돌리기가 확정 항목에 닿기 전에 또 다른 항목에 도착하면(되돌리기 전에 다시 누른 뒤로가기, 순번이 겹친 기록에서
+ * 되돌리기가 다른 항목에 닿은 경우) 막는 중이면 그 항목을 다시 막거나 멈추고(reblockBrowserNavigation), 막지 않으면
+ * 받아들인다(syncWithBrowser).
  */
 let restoring: { hash: string; idx: number } | null = null
 
-/** 되돌리기가 끝난 뒤 실행할 앱 이동(그 사이 history.state는 확정 항목이 아니라서 바로 replaceState하면 안 된다) */
+/**
+ * 되돌리기가 끝난 뒤 실행할 앱 이동(그 사이 history.state는 확정 항목이 아니라서 바로 replaceState하면 안 된다).
+ * 다시 막을 때는 그대로 두었다가 확정 항목에 돌아오면 실행하고, 멈추거나(holdBrowserNavigation) 다른 항목을
+ * 받아들이면 버린다
+ */
 const afterRestore: (() => void)[] = []
+
+/**
+ * 지금 차단(첫 차단부터 확정 항목에 돌아오거나 다른 항목을 받아들일 때까지)에서 다시 막은 횟수.
+ * 순번이 위치와 어긋난 기록에서는 다시 막을 때마다 엉뚱한 항목에 닿아 두 항목을 끝없이 오갈 수 있어서 센다
+ */
+let reblockCount = 0
+/**
+ * 다시 막기 한도. 넘으면 기록을 더 움직이지 않고 멈춘다(holdBrowserNavigation).
+ * 6인 근거(헤드리스 Chromium 실측. 주 스레드가 바쁜 동안 브라우저 뒤로를 K번 보냄): 한 차단에서 확정 항목에 돌아올 때까지
+ * 다시 막은 횟수가 K=2에서 1번, K=3에서 최대 3번, K=4에서 최대 5번이었다(K=2 24회·K=3 42회·K=4 42회, 합해서
+ * 108회 재었고 한 번도 멈추지 않고 돌아왔다). K=5는 5번이었다(5회). K=6은 6번 다시 막았고(5회), 그다음 도착에서
+ * 한도에 걸려 멈췄다가 이미 보낸 history.go로 확정 항목에 돌아오면서 풀려 대화상자와 초안이 그대로 남았다(멈춤은
+ * 표지를 넣은 시험 빌드로 2회 확인). K=7·8은 6번 다시 막은 뒤 멈춘 채 끝났다(각 5회).
+ * 순번이 어긋난 기록에서 두 항목을 오가는 경우도 이 횟수만큼만 오가고 멈춘다.
+ */
+const MAX_REBLOCKS = 6
+
+/**
+ * 멈춤 중이면 브라우저가 지금 가리키는(마지막으로 도착한) 항목. 다시 막기로도 확정 항목에 돌아오지 못하는 예외
+ * 상황(되돌리는 중 같은 순번·다른 주소의 항목에 도착, 다시 막기 한도 초과)에서 끝없는 왕복을 막으면서 초안을 지키려고
+ * 둔다. 멈춤 중에는 history.go·replaceState를 더 부르지 않으므로 주소가 화면과 다를 수 있다.
+ * 풀리는 때: 확정 항목에 도착, 멈춤 중 받은 proceed(), 앱 이동(confirmEntry), 막지 않는 동안의 도착.
+ * 도착 항목을 기억하는 까닭은 같은 도착의 짝 이벤트(popstate 뒤에 따로 오는 hashchange)를 새 도착으로 보지 않기
+ * 위해서다. popstate는 이 항목과 해시·순번이 같아도 새 도착(해시·순번이 같은 다른 항목일 수 있다)으로 보고, 막는
+ * 중이면 기록은 움직이지 않은 채 다시 묻는다.
+ */
+let holding: { hash: string; idx: number | null } | null = null
 
 /** proceed()로 다시 가는 중인 목적지. 도착하면 한 번만 차단을 건너뛴다 */
 let proceedTarget: { hash: string; idx: number } | null = null
@@ -205,13 +257,20 @@ function notifyRouteChange(): void {
   for (const listener of listeners) listener()
 }
 
-/** 확정 항목을 바꾸고 화면에 알린다 */
+/**
+ * 확정 항목을 바꾸고 화면에 알린다. 앱 이동·받아들인 브라우저 항목은 모두 브라우저가 지금 가리키는 항목이 되므로
+ * 주소와 화면이 다시 같아진다. 그래서 멈춤을 푼다
+ */
 function confirmEntry(entry: ConfirmedEntry): void {
   confirmed = entry
+  holding = null
   notifyRouteChange()
 }
 
-/** 앱 이동. 막은 이동을 되돌리는 중이면 끝난 뒤에 한다 */
+/**
+ * 앱 이동. 막은 이동을 되돌리는 중이면 끝난 뒤에 한다.
+ * 멈춤 중에는 되돌리기를 그만둔 상태라 바로 한다(기다리면 '나가기'·저장 뒤 이동이 반응하지 않는다)
+ */
 function whenSettled(action: () => void): void {
   if (restoring === null) action()
   else afterRestore.push(action)
@@ -228,6 +287,12 @@ export interface NavigationBlocker {
   /**
    * 이동을 막았다(주소는 이미 원래 항목으로 되돌리는 중이고 화면은 그대로다).
    * proceed()를 부르면 한 번만 차단을 건너뛰고 원래 가려던 곳으로 간다. 두 번째 호출부터는 아무 일도 하지 않는다.
+   * 되돌리는 중 다른 항목에 또 도착하면(다시 막기) 새 proceed로 다시 부른다. 새 proceed는 가장 최근 도착 항목으로 간다.
+   * 그때부터는 가장 최근 proceed만 써야 한다(먼저 받은 proceed를 먼저 부르면 그 proceed가 막았던 첫 도착 항목으로 간다.
+   * useLeaveGuard는 가장 최근 proceed만 기억한다).
+   * 되돌리지 못하는 예외 상황(멈춤)에서는 주소를 되돌리지 않은 채 부르고, 그 proceed()는 그때 브라우저가 가리키는
+   * 항목을 받아들인다. 다만 그때 브라우저가 확정 항목(폼)에 돌아와 있으면 받아들이지 않고 앱의 '취소'처럼 폼을
+   * 떠난다(신규는 목록, 수정은 원래 뷰어로. holdBrowserNavigation).
    */
   onBlocked(proceed: () => void): void
 }
@@ -239,12 +304,35 @@ export function setNavigationBlocker(next: NavigationBlocker | null): void {
 
 /**
  * 브라우저가 가리키는 항목을 확정 항목과 맞춘다(popstate·hashchange·pageshow, 구독 시작).
- * 한 번의 이동에 popstate와 hashchange가 둘 다 오므로, 이미 확정한 항목이면 아무것도 하지 않는다.
+ * 한 번의 이동에 popstate와 hashchange가 둘 다 올 수 있으므로, 이미 확정한 항목이면 아무것도 하지 않는다.
+ *
+ * @param arrival popstate로 불렸으면 참(브라우저가 기록 항목에 새로 도착했다). 되돌리는 중(restoring)·멈춤 중
+ *   (holding)에 기억한 항목과 위치(해시·순번)가 같다는 것만으로는 같은 도착의 짝 이벤트인지, 해시·순번이 같은 다른
+ *   항목에 새로 도착했는지 가릴 수 없어서 이벤트 종류를 받는다(모듈 머리말 '도착과 짝 이벤트'). hashchange·pageshow·
+ *   구독 시작 때 맞추기는 거짓이고, 기억한 항목과 위치가 같으면 이미 처리한 도착으로 보고 넘긴다.
  */
-function syncWithBrowser(): void {
+function syncWithBrowser(arrival: boolean): void {
   const here = readBrowserEntry()
   const current = getConfirmed()
   const atConfirmed = here.hash === current.hash && here.idx === current.idx
+
+  if (holding !== null) {
+    if (atConfirmed) {
+      // 확정 항목에 돌아왔다. 주소와 화면이 다시 같으므로 멈춤만 푼다(열린 확인에서 '나가기'를 고르면 멈춤의
+      // proceed가 받아들이지 않고 폼을 떠난다. holdBrowserNavigation)
+      holding = null
+      return
+    }
+    // 멈춘 항목의 짝 이벤트(popstate 뒤에 따로 오는 hashchange 등). popstate는 위치가 같아도 새 도착이라 아래로 간다
+    if (!arrival && here.hash === holding.hash && here.idx === holding.idx) return
+    if (blocker !== null && blocker.shouldBlock()) {
+      // 아직 막는 중: 기록은 움직이지 않고 기억한 항목만 바꿔 다시 묻는다
+      holdBrowserNavigation(here, blocker)
+      return
+    }
+    // 막지 않으면('나가기'·저장 뒤) 멈춤을 풀고 아래 일반 경로로 받아들인다
+    holding = null
+  }
 
   if (restoring !== null) {
     if (atConfirmed) {
@@ -253,10 +341,18 @@ function syncWithBrowser(): void {
       for (const action of afterRestore.splice(0)) action()
       return
     }
-    // 아직 막은 이동이 도착한 항목이다(같은 이동의 hashchange 등). 되돌리기 이벤트를 기다린다
-    if (here.hash === restoring.hash && here.idx === restoring.idx) return
-    // 예상과 다른 곳에 도착했다(순번이 어긋난 예외 상황). 다시 되돌리려다 두 항목을 계속 오가지 않도록
-    // 차단을 포기하고 도착한 곳을 받아들인다
+    // 아직 막은 이동이 도착한 항목이다(같은 이동의 hashchange 등). 되돌리기 이벤트를 기다린다.
+    // popstate는 위치가 같아도 새 도착이다(순번이 겹친 기록에서 되돌리기가 해시·순번이 같은 다른 항목에 닿은 경우).
+    // 아래 규칙대로 다시 막거나(거리가 0이거나 한도를 넘으면 멈춤) 막지 않으면 받아들인다
+    if (!arrival && here.hash === restoring.hash && here.idx === restoring.idx) return
+    // 되돌리기가 확정 항목에 닿기 전에 다른 항목에 도착했다(되돌리기 전에 다시 누른 뒤로가기, 순번이 겹친 기록 등).
+    // 폼이 아직 막는 중이면 받아들이지 않고 그 항목을 다시 막거나 멈춘다(받아들이면 확정 항목이 바뀌어 폼이 새로
+    // 시작되고 초안과 열린 확인이 묻지 않고 사라진다)
+    if (blocker !== null && blocker.shouldBlock()) {
+      reblockBrowserNavigation(here, current, blocker)
+      return
+    }
+    // 막지 않으면('나가기'를 이미 골랐거나 저장한 뒤) 도착한 곳을 받아들인다. 목적지에 맞게 화면이 새로 시작한다
     restoring = null
     afterRestore.length = 0
     proceedTarget = null
@@ -268,8 +364,13 @@ function syncWithBrowser(): void {
   if (atConfirmed) return
 
   if (here.idx === null && here.hash === current.hash) {
-    // 같은 주소를 주소창에서 다시 연 경우 등: 브라우저가 현재 항목을 state 없는 항목으로 바꿨다(새 항목 아님).
-    // 화면은 그대로 두고 순번·표시만 다시 붙인다. 새 항목으로 보고 되돌리면 엉뚱한 항목으로 간다
+    // 같은 주소를 주소창에서 다시 연 경우 등. 같은 주소 다시 열기는 이동 종류에 따라 두 모양으로 온다(헤드리스
+    // Chromium에서 CDP Page.navigate의 전환 종류를 바꿔 확인했다. 실제 주소창 입력·다른 브라우저는 미검증):
+    // - 현재 항목의 state만 사라진다(address_bar·auto_bookmark. 기록 항목 수는 그대로).
+    // - 같은 주소의 state 없는 새 항목이 쌓인다(typed·link). 이 경우 아래처럼 같은 순번을 붙이므로 같은 순번의
+    //   항목이 둘 생긴다(docs/release-checklist.md 10절 R3-3의 알려진 예외).
+    // 어느 쪽이든 같은 항목으로 보고 화면은 그대로 둔 채 순번·표시만 다시 붙인다. 새 항목으로 보고 되돌리면 엉뚱한
+    // 항목으로 간다
     window.history.replaceState(stateOf(current), '')
     return
   }
@@ -290,6 +391,8 @@ function syncWithBrowser(): void {
   pendingBack = null
 
   if (!isProceed && !isAppBack && blocker !== null && blocker.shouldBlock()) {
+    // 새 차단의 시작이므로 다시 막은 횟수를 처음부터 센다
+    reblockCount = 0
     blockBrowserNavigation(target, delta, blocker)
     return
   }
@@ -347,14 +450,85 @@ function blockBrowserNavigation(here: StampedEntry, delta: number, active: Navig
   })
 }
 
-function handleHistoryEvent(): void {
-  syncWithBrowser()
+/**
+ * 되돌리는 중 예상 밖 항목에 도착했고 폼이 아직 막는 중이다. 그 항목을 받아들이지 않고 다시 막는다.
+ * - 확정 항목과의 거리(delta)만큼 다시 되돌리고 폼에 다시 알린다. 새 proceed는 이 가장 최근 도착 항목으로 간다
+ *   (사용자가 두 번 눌렀으면 두 칸. 대화상자는 이미 열려 있고 폼은 가장 최근 proceed를 기억한다).
+ * - 미룬 앱 이동(afterRestore)은 그대로 둔다. 확정 항목에 돌아오면 실행한다.
+ * - 같은 순번·다른 주소(delta 0)는 순번이 겹친 다른 항목일 수 있다. 일반 차단처럼 replaceState로 주소를 고쳐 쓰면
+ *   그 항목이 바뀌므로(그 replaceState는 그 항목이 확정 항목일 때만 맞다) 고쳐 쓰지 않고 멈춘다.
+ * - 한도를 넘게 다시 막았으면 끝없이 오가지 않도록 멈춘다.
+ */
+function reblockBrowserNavigation(here: BrowserEntry, current: ConfirmedEntry, active: NavigationBlocker): void {
+  restoring = null
+  proceedTarget = null
+  pendingBack = null
+  if (reblockCount >= MAX_REBLOCKS) {
+    holdBrowserNavigation(here, active)
+    return
+  }
+  const target = ensureIdx(here)
+  const delta = target.idx - current.idx
+  if (delta === 0) {
+    holdBrowserNavigation(here, active)
+    return
+  }
+  reblockCount += 1
+  blockBrowserNavigation(target, delta, active)
 }
 
-/** bfcache에서 복원되면 그 전에 남은 뒤로가기 대기를 풀고 주소를 다시 맞춘다 */
+/**
+ * 멈춘다: 기록을 더 움직이지 않고(history.go·replaceState 없음) 확정 항목·화면·폼을 그대로 둔 채 폼에 묻는다.
+ * 다시 막기로도 확정 항목에 돌아오지 못하는 예외 상황용이다. 받은 proceed()('나가기')는 실행될 때 브라우저가 가리키는
+ * 항목에 따라 다르게 한다.
+ * - 확정 항목이 아닌 항목(멈출 때 도착한 항목이나 그 뒤 옮겨 간 항목): 그 항목을 받아들여 주소와 화면을 맞춘다(그 항목이
+ *   확정 항목과 몇 칸 떨어졌는지 순번으로는 믿을 수 없어 go()로 가지 않는다).
+ * - 확정 항목(멈춘 뒤 사용자가 폼 항목으로 돌아와 멈춤이 풀렸다): 그 항목을 받아들이면 확정 항목의 해시·순번이 그대로라
+ *   폼이 새로 시작하지 않고 초안과 함께 남는데, '나가기'는 proceed 전에 이탈 확인을 껐으므로(useLeaveGuard) 그 뒤 입력이
+ *   다음 이동 때 묻지 않고 사라진다. 그래서 받아들이지 않고 앱의 '취소'처럼 폼을 떠난다(leaveFormNow: 신규는 목록, 수정은
+ *   원래 뷰어로). 확정 항목이 폼 경로가 아니면 받아들인다.
+ */
+function holdBrowserNavigation(here: BrowserEntry, active: NavigationBlocker): void {
+  restoring = null
+  proceedTarget = null
+  pendingBack = null
+  // 되돌리기를 그만두므로 확정 항목에 돌아오면 하려던 앱 이동은 버린다(막지 않는 동안의 도착과 같다).
+  // 멈춤 중에 새로 부른 앱 이동은 whenSettled가 바로 한다
+  afterRestore.length = 0
+  holding = { hash: here.hash, idx: here.idx }
+  const origin = getConfirmed()
+  let used = false
+  active.onBlocked(() => {
+    if (used) return
+    used = true
+    whenSettled(() => {
+      // 그사이 다른 이동이 확정됐으면(저장 후 이동 등) 오래된 요청이므로 무시한다
+      if (getConfirmed() !== origin) return
+      const now = readBrowserEntry()
+      if (now.hash === origin.hash && now.idx === origin.idx) {
+        const route = parseHash(origin.hash)
+        if (route.name === 'new' || route.name === 'edit') {
+          leaveFormNow(route)
+          return
+        }
+      }
+      acceptBrowserEntry(now)
+    })
+  })
+}
+
+/** popstate·hashchange. popstate만 새 도착으로 넘긴다(모듈 머리말 '도착과 짝 이벤트') */
+function handleHistoryEvent(event: Event): void {
+  syncWithBrowser(event.type === 'popstate')
+}
+
+/**
+ * bfcache에서 복원되면 그 전에 남은 뒤로가기 대기를 풀고 주소를 다시 맞춘다.
+ * 지금 위치를 다시 확인하는 것이라 새 도착으로 보지 않는다(되돌리는 중·멈춤 중이면 기억한 항목과 같은지 비교한다)
+ */
 function handlePageShow(event: PageTransitionEvent): void {
   if (event.persisted) pendingBack = null
-  syncWithBrowser()
+  syncWithBrowser(false)
 }
 
 function subscribe(listener: () => void): () => void {
@@ -363,8 +537,8 @@ function subscribe(listener: () => void): () => void {
     window.addEventListener('popstate', handleHistoryEvent)
     window.addEventListener('hashchange', handleHistoryEvent)
     window.addEventListener('pageshow', handlePageShow)
-    // 첫 렌더링과 구독 사이에 주소가 바뀌었으면 지금 맞춘다
-    syncWithBrowser()
+    // 첫 렌더링과 구독 사이에 주소가 바뀌었으면 지금 맞춘다(이벤트가 아니므로 새 도착으로 보지 않는다)
+    syncWithBrowser(false)
   }
   return () => {
     listeners.delete(listener)
@@ -398,6 +572,8 @@ function getEntryIdxSnapshot(): number {
  * 초안과 꺼진 이탈 확인이 도착한 항목에 남는다(그곳에서 쓴 새 초안이 뒤로가기 한 번에 확인 없이 사라진다).
  * 항목마다 새로 시작해야 하는 화면은 이 순번을 key에 넣는다(App.tsx의 폼).
  * - 막은 이동('머무르기')과 그 되돌리기는 확정 항목을 바꾸지 않으므로(구독자에게 알리지 않는다) 그대로다.
+ * - 되돌리는 중 다른 항목에 또 도착해도(주 스레드가 바쁜 동안 두 번 누른 뒤로가기 등) 폼이 막는 동안은 확정 항목을
+ *   바꾸지 않으므로(다시 막기·멈춤) 그대로다.
  * - 같은 해시의 state 없는 항목(같은 주소 다시 열기 등)은 확정 항목의 순번·표시를 다시 붙일 뿐이므로 그대로다
  *   (그런 항목이 새로 쌓인 경우는 docs/release-checklist.md 10절 R3-3의 알려진 예외).
  * - 앱 이동: 항목을 쌓으면(pushState) 1 늘고, 현재 항목의 주소만 바꾸면(replaceState) 그대로다.
@@ -480,15 +656,23 @@ export function goBackToList(): void {
 export function leaveForm(route: FormRoute): void {
   whenSettled(() => {
     if (!isCurrentForm(route)) return
-    const { fromList, fromViewer } = getConfirmed()
-    if (route.name === 'new') {
-      if (fromList) backOnce()
-      else replaceEntry(LIST_HASH, {})
-      return
-    }
-    if (fromViewer) backOnce()
-    else replaceEntry(songHash(route.songId), {})
+    leaveFormNow(route)
   })
+}
+
+/**
+ * leaveForm의 이동 부분. 확정 항목이 이 폼이고 되돌리는 중이 아닐 때 부른다. 멈춤의 proceed가 확정 항목(폼)에 돌아온
+ * 뒤 불렸을 때도 같은 길로 떠나려고 따로 둔다(holdBrowserNavigation)
+ */
+function leaveFormNow(route: FormRoute): void {
+  const { fromList, fromViewer } = getConfirmed()
+  if (route.name === 'new') {
+    if (fromList) backOnce()
+    else replaceEntry(LIST_HASH, {})
+    return
+  }
+  if (fromViewer) backOnce()
+  else replaceEntry(songHash(route.songId), {})
 }
 
 /**

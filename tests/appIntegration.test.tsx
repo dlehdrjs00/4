@@ -20,6 +20,13 @@
  *    history.go(-n)로 보낸다. 실제 브라우저의 기록 항목 이동(CDP Page.navigateToHistoryEntry)은 jsdom이 흉내 내지 못하므로
  *    Chromium에서 따로 확인해야 한다.
  *    일반 뒤로가기와 저장 직후 뷰어 복귀도 App 전체로 다시 확인한다.
+ * 6) 되돌리는 중 둘째 이동(src/router.ts의 다시 막기)
+ *    주 스레드가 바쁜 동안 뒤로를 두 번 누르면, 첫 도착을 막고 되돌리는 history.go()가 도착하기 전에 둘째 뒤로가기가
+ *    다른 항목에 도착한다. 폼이 막는 동안은 그 항목도 받아들이지 않는다(초안·확인·폼·기록 위치 그대로). 헤드리스
+ *    Chromium 실측에서는 첫 되돌리기가 도착을 만들지 않았으므로 라우터의 첫 history.go() 하나를 삼켜 그 순서를 흉내 낸다.
+ *    같은 주소를 새 항목으로 다시 열어 순번이 겹친 기록에서 되돌리기가 겹친 항목에 닿는 경우도 같다. 되돌리기가 막은 항목과
+ *    해시·순번까지 같은 다른 항목에 닿아도(그 도착에는 popstate만 온다) 새 도착으로 보고 다시 막는다. 멈춘 채(같은 순번·다른
+ *    주소 도착) 폼 항목으로 돌아온 뒤 고른 '나가기'는 앱의 '취소'처럼 폼을 떠난다.
  *
  * 고정 데이터는 이 테스트 안에서만 쓴다(앱 코드에는 테스트용 훅이 없다). jsdom에 없는 <dialog>.showModal·close와
  * scrollIntoView는 최소 동작으로 채운다(tests/songViewerPage.test.tsx와 같다).
@@ -854,5 +861,377 @@ describe('일반 뒤로가기·저장 직후 복귀: 폼 key에 기록 항목 �
     expect(openDialog()).toBeNull()
     expect(isList()).toBe(true)
     expect(historyNow()).toMatchObject({ hash: '#/', state: { idx: 0 } })
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 6) 되돌리는 중 둘째 이동(바쁜 동안 두 번 뒤로·순번이 겹친 기록)
+// ---------------------------------------------------------------------------
+
+describe('되돌리는 중 둘째 이동이 다른 항목에 도착해도, 폼이 막는 동안은 초안·확인·폼·기록 위치가 그대로다', () => {
+  // 9차 수정 뒤(fc7970f)에는 되돌리는 중 다른 항목에 도착하면 그 항목을 받아들여, 같은 주소 기록에서는 폼이 새로 시작하고
+  // (빈 폼·저장값 폼) 뷰어 → 수정에서는 목록으로 가며 초안과 열린 확인이 묻지 않고 사라졌다(10차 V3-N1·N2·V2-NF1)
+
+  const LEAVE_TEXT = '작성 중인 내용이 사라집니다. 나가시겠습니까?'
+
+  /** 레이블이 정확히 같은 입력 요소(폼이 새로 마운트됐는지 요소가 같은지로 본다) */
+  function field(label: string): HTMLInputElement | HTMLTextAreaElement {
+    const el = Array.from(scope().querySelectorAll('label')).find((item) => item.textContent === label)?.control
+    if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) throw new Error(`입력 '${label}' 없음`)
+    return el
+  }
+
+  /**
+   * 주 스레드가 바쁜 동안 뒤로를 두 번 누른 것: 첫 도착을 막고 부른 되돌리기 history.go()가 도착하기 전에 둘째 뒤로가기가
+   * 도착한다. 헤드리스 Chromium 실측에서 첫 되돌리기는 도착을 만들지 않았으므로 그 호출 하나를 삼켜 흉내 낸다
+   */
+  async function backTwiceWhileRestoring(go: { mockImplementationOnce(impl: (delta?: number) => void): unknown }) {
+    go.mockImplementationOnce(() => {})
+    window.history.back()
+    await settle()
+    window.history.back()
+    await settle()
+  }
+
+  /** 같은 해시의 state 없는 새 항목을 쌓고 popstate만 보낸다(같은 주소를 새 항목으로 다시 연 것. 점검표 10절 R3-3) */
+  async function reopenSameAddress(hash: string): Promise<void> {
+    await act(async () => {
+      window.history.pushState(null, '', hash)
+      window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+    })
+    await settle()
+  }
+
+  it('신규 폼(같은 주소 기록: 목록 → 곡 추가 → 주소 #/ → 곡 추가 → 초안)에서 두 번 뒤로: 묻고 그대로다. 나가기는 가장 최근 도착 항목(첫 #/new)의 빈 폼이고 그곳 초안도 다시 묻는다(쓰기 0회)', async () => {
+    await mountApp(QA_SONGS)
+    const before = localStorage.getItem(SONGS_KEY)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('곡 추가'), 1)
+    await openAddress('#/')
+    await press(button('곡 추가'), 1)
+    await type('곡 제목', '두 번째 폼 초안')
+    await type('가사', '두 번째 폼 가사')
+    const onSecond = historyNow()
+    expect(onSecond).toMatchObject({ hash: '#/new', state: { idx: 3, fromList: true } })
+    const draft = { ...EMPTY_FORM, '곡 제목': '두 번째 폼 초안', 가사: '두 번째 폼 가사' }
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    await backTwiceWhileRestoring(go)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()).toEqual(draft)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onSecond)
+    // 첫 도착('#/', 순번 2)을 막은 되돌리기는 도착하지 않았고, 둘째 도착('#/new', 순번 1)을 다시 막아 두 칸 되돌렸다
+    expect(go.mock.calls).toEqual([[1], [2]])
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(formValues()).toEqual(draft)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onSecond)
+    expect(unloadPrevented()).toBe(true)
+
+    await backTwiceWhileRestoring(go)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(historyNow()).toEqual({ hash: '#/new', state: { idx: 1, fromList: true }, length: onSecond.length })
+    expect(formValues()).toEqual(EMPTY_FORM)
+
+    await type('곡 제목', '첫 번째 항목에서 쓴 초안')
+    await historyGo(-1)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()['곡 제목']).toBe('첫 번째 항목에서 쓴 초안')
+    expect(historyNow()).toEqual({ hash: '#/new', state: { idx: 1, fromList: true }, length: onSecond.length })
+    expect(songWrites(setItem)).toBe(0)
+    expect(localStorage.getItem(SONGS_KEY)).toBe(before)
+  })
+
+  it('같은 곡 수정 폼(목록 → 곡 A → 곡 수정 → 주소 #/song/A → 곡 수정 → 초안)에서 두 번 뒤로: 묻고 그대로다. 나가기는 첫 #/edit/A의 저장값 폼이고 그곳 수정도 다시 묻는다(쓰기 0회)', async () => {
+    await mountApp(QA_SONGS)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(card('A'), 1)
+    await press(button('곡 수정'), 1)
+    await openAddress('#/song/A')
+    expect(viewerTitle()).toBe('유리별')
+    expect(historyNow()).toMatchObject({ hash: '#/song/A', state: { idx: 3 } })
+    await press(button('곡 수정'), 1)
+    await type('곡 제목', '유리별 (두 번째 폼 초안)')
+    const onSecond = historyNow()
+    expect(onSecond).toMatchObject({ hash: '#/edit/A', state: { idx: 4, fromViewer: true } })
+    const draft = formValues()
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    await backTwiceWhileRestoring(go)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()).toEqual(draft)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onSecond)
+    expect(go.mock.calls).toEqual([[1], [2]])
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(formValues()).toEqual(draft)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onSecond)
+
+    await backTwiceWhileRestoring(go)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(historyNow()).toEqual({ hash: '#/edit/A', state: { idx: 2, fromViewer: true }, length: onSecond.length })
+    expect(formValues()).toEqual({ ...EMPTY_FORM, '곡 제목': '유리별', 가사: '유리별 가사\n반딧불' })
+
+    await type('곡 제목', '유리별 (첫 번째 항목에서 고침)')
+    await historyGo(-1)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()['곡 제목']).toBe('유리별 (첫 번째 항목에서 고침)')
+    expect(historyNow()).toEqual({ hash: '#/edit/A', state: { idx: 2, fromViewer: true }, length: onSecond.length })
+    expect(songWrites(setItem)).toBe(0)
+    expect(stored('A')).toEqual(SONG_A)
+  })
+
+  it('뷰어 → 곡 수정(다른 주소, 초안)에서 두 번 뒤로: 목록으로 가지 않고 묻고 그대로다. 나가기는 가장 최근 도착 항목인 목록(쓰기 0회)', async () => {
+    await mountApp(QA_SONGS)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(card('A'), 1)
+    await press(button('곡 수정'), 1)
+    await type('곡 제목', '유리별 (초안)')
+    const onForm = historyNow()
+    expect(onForm).toMatchObject({ hash: '#/edit/A', state: { idx: 2, fromViewer: true } })
+    const draft = formValues()
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    await backTwiceWhileRestoring(go)
+    expect(isList()).toBe(false)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()).toEqual(draft)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onForm)
+    expect(go.mock.calls).toEqual([[1], [2]])
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(formValues()).toEqual(draft)
+    expect(historyNow()).toEqual(onForm)
+
+    await backTwiceWhileRestoring(go)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(isList()).toBe(true)
+    expect(historyNow()).toEqual({ hash: '#/', state: { idx: 0 }, length: onForm.length })
+    expect(songWrites(setItem)).toBe(0)
+    expect(stored('A')).toEqual(SONG_A)
+  })
+
+  it('jsdom 순서(뒤로 한 칸·두 칸을 한 번에 보내 첫 되돌리기가 둘째 도착 뒤에 도착)에서도 신규 폼 초안·확인·기록 위치가 그대로다', async () => {
+    await mountApp(QA_SONGS)
+    await press(button('곡 추가'), 1)
+    await openAddress('#/')
+    await press(button('곡 추가'), 1)
+    await type('곡 제목', '두 번째 폼 초안')
+    const onSecond = historyNow()
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    // 기록 항목 이동 둘을 이동 전에 함께 보낸다: '#/'(순번 2) 도착 → '#/new'(순번 1) 도착 → 첫 되돌리기 go(+1)가
+    // 둘째 도착 위치에서 계산돼 '#/'(순번 2)에 한 번 더 도착 → 두 번째 다시 막기의 go(+2)는 폼 항목에 돌아온다
+    window.history.back()
+    window.history.go(-2)
+    await settle()
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()['곡 제목']).toBe('두 번째 폼 초안')
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onSecond)
+    expect(go.mock.calls).toEqual([[-2], [1], [2], [1]])
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(formValues()['곡 제목']).toBe('두 번째 폼 초안')
+    expect(historyNow()).toEqual(onSecond)
+    expect(unloadPrevented()).toBe(true)
+  })
+
+  it('순번이 겹친 기록(같은 주소를 새 항목으로 다시 열어 #/new 순번 3·#/ 순번 4가 둘씩)에서 앞선 #/new의 초안 → 기록 목록으로 마지막 #/new: 되돌리기가 겹친 항목에 닿아도 다시 막아 묻고 그대로다', async () => {
+    await mountApp(QA_SONGS)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('곡 추가'), 1)
+    await openAddress('#/')
+    await press(button('곡 추가'), 1)
+    await reopenSameAddress('#/new')
+    await openAddress('#/')
+    await reopenSameAddress('#/')
+    await press(button('곡 추가'), 1)
+    expect(historyNow()).toMatchObject({ hash: '#/new', state: { idx: 5, fromList: true } })
+    // 기록: '#/' 0, '#/new' 1, '#/' 2, '#/new' 3, '#/new' 3, '#/' 4, '#/' 4, '#/new' 5(지금)
+
+    await historyGo(-6)
+    expect(historyNow()).toMatchObject({ hash: '#/new', state: { idx: 1, fromList: true } })
+    expect(formValues()).toEqual(EMPTY_FORM)
+    await type('곡 제목', '앞선 폼 초안')
+    const onForm = historyNow()
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    // 기록 목록에서 마지막 '#/new'(여섯 칸 앞)를 고른다 → 막고 네 칸 되돌리면 겹친 '#/new'(순번 3)에 닿는다 → 다시 막아
+    // 두 칸 더 되돌린다
+    await historyGo(6)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()['곡 제목']).toBe('앞선 폼 초안')
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onForm)
+    expect(go.mock.calls).toEqual([[6], [-4], [-2]])
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(formValues()['곡 제목']).toBe('앞선 폼 초안')
+    expect(historyNow()).toEqual(onForm)
+
+    // 나가기는 되돌리는 중 가장 최근에 도착한 항목(겹친 '#/new', 순번 3)으로 간다(고른 마지막 '#/new'가 아니다)
+    await historyGo(6)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(historyNow()).toMatchObject({ hash: '#/new', state: { idx: 3, fromList: true } })
+    expect(formValues()).toEqual(EMPTY_FORM)
+    expect(songWrites(setItem)).toBe(0)
+  })
+
+  // 같은 주소를 주소창에서 두 번 열면 같은 해시·순번의 항목이 둘 생긴다(10차 V2-NF4 h4 기록). 되돌리기가 막은 항목과
+  // 해시·순번이 같은 다른 항목에 닿으면 그 도착에는 popstate만 온다(같은 조각이라 hashchange 없음). 그 popstate를 같은
+  // 도착의 짝 이벤트로 버리면 되돌리기가 끝나지 않아, 주소는 '#/'인데 폼과 대화상자가 보이고 '나가기'·저장 뒤 이동이 미뤄졌다
+
+  /**
+   * 목록 → 곡 추가 → 주소 '#/' 열기(A, 순번 2) → 같은 주소 다시 열기(B. 같은 주소라 A의 순번 2를 붙인다) → 기록 목록으로
+   * '#/new'(순번 1) → 초안까지 만든다. 주소창 입력은 state 없는 새 항목을 쌓고 popstate를 보내며, hashchange는 조각이 바뀐
+   * A에만 보낸다(헤드리스 Chromium에서 CDP 주소 입력으로 확인한 모양)
+   */
+  async function reachH4Draft(draft: { title: string; lyrics: string }): Promise<void> {
+    await press(button('곡 추가'), 1)
+    await openAddress('#/')
+    expect(historyNow()).toMatchObject({ hash: '#/', state: { idx: 2 } })
+    await reopenSameAddress('#/')
+    expect(historyNow()).toMatchObject({ hash: '#/', state: { idx: 2 } })
+    expect(isList()).toBe(true)
+    await historyGo(-2)
+    expect(historyNow()).toMatchObject({ hash: '#/new', state: { idx: 1, fromList: true } })
+    expect(formValues()).toEqual(EMPTY_FORM)
+    await type('곡 제목', draft.title)
+    await type('가사', draft.lyrics)
+  }
+
+  it("같은 해시·순번 항목이 둘인 기록(h4)에서 초안 → 기록 목록으로 B: 되돌리기가 A에 닿아도 다시 막아 폼 항목으로 돌아온다. 머무르기는 그대로, 뒤로가기는 다시 묻고, 머무르기 뒤 저장은 한 번 쓰고 새 곡 뷰어로 간다", async () => {
+    await mountApp(QA_SONGS)
+    const draft = { title: '겹친 기록 초안', lyrics: '겹친 기록 가사' }
+    await reachH4Draft(draft)
+    const drafted = { ...EMPTY_FORM, '곡 제목': draft.title, 가사: draft.lyrics }
+    const onForm = historyNow()
+    const titleField = field('곡 제목')
+    const go = vi.spyOn(window.history, 'go')
+
+    // 기록 목록에서 B(두 칸 앞)를 고른다 → 막고 한 칸 되돌리면 A(B와 해시·순번이 같다)에 닿는다 → 다시 막아 한 칸 더
+    await historyGo(2)
+    expect(go.mock.calls).toEqual([[2], [-1], [-1]])
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(formValues()).toEqual(drafted)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onForm)
+
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(formValues()).toEqual(drafted)
+    expect(field('곡 제목')).toBe(titleField)
+    expect(historyNow()).toEqual(onForm)
+    expect(unloadPrevented()).toBe(true)
+
+    // 그 뒤 뒤로가기도 다시 묻는다
+    await historyGo(-1)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(historyNow()).toEqual(onForm)
+    await press(button('머무르기'), 1)
+    await settle()
+    expect(formValues()).toEqual(drafted)
+
+    // 저장: 한 번 쓰고, 폼 항목(순번 1)을 새 곡 뷰어 주소로 바꾼다(미뤄지지 않는다)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('저장'), 1)
+    await settle()
+    expect(songWrites(setItem)).toBe(1)
+    expect(viewerTitle()).toBe(draft.title)
+    expect(window.location.hash.startsWith('#/song/')).toBe(true)
+    expect(window.history.state).toEqual({ idx: 1, fromList: true })
+  })
+
+  it("같은 해시·순번 항목이 둘인 기록(h4)에서 초안 → 기록 목록으로 B → 나가기: 가장 최근 도착 항목 A(목록, 순번 2)로 간다(쓰기 0회)", async () => {
+    await mountApp(QA_SONGS)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await reachH4Draft({ title: '겹친 기록 초안', lyrics: '겹친 기록 가사' })
+    const go = vi.spyOn(window.history, 'go')
+
+    await historyGo(2)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(isList()).toBe(true)
+    expect(historyNow()).toMatchObject({ hash: '#/', state: { idx: 2 } })
+    expect(go.mock.calls).toEqual([[2], [-1], [-1], [1]])
+    expect(songWrites(setItem)).toBe(0)
+  })
+
+  it("멈춘 채(같은 순번·다른 주소 도착) 대화상자가 열린 동안 폼 항목으로 돌아온 뒤 나가기: 폼을 떠나 목록으로 가고(쓰기 0회), 버린 초안은 다시 묻지 않는다", async () => {
+    await mountApp(QA_SONGS)
+    const setItem = vi.spyOn(Storage.prototype, 'setItem')
+    await press(button('곡 추가'), 1)
+    // 멈춤은 순번이 위치와 어긋난 기록에서만 생긴다. '#/new'(순번 1) 뒤에 곡 A(순번 0)·곡 B(순번 1)를 직접 쌓고 폼 항목으로
+    // 돌아온다(앱은 모르는 항목이고, 폼 항목은 확정 항목 그대로라 아무 일도 없다)
+    window.history.pushState({ idx: 0 }, '', '#/song/A')
+    window.history.pushState({ idx: 1 }, '', '#/song/B')
+    await historyGo(-2)
+    const onForm = historyNow()
+    expect(onForm).toMatchObject({ hash: '#/new', state: { idx: 1, fromList: true } })
+    await type('곡 제목', '멈춤 뒤 버릴 초안')
+    const go = vi.spyOn(window.history, 'go')
+
+    // 곡 A로 앞으로 → 막고 go(+1)로 되돌리면 곡 B(같은 순번·다른 주소)에 닿아 멈춘다(기록을 더 움직이지 않는다)
+    window.history.forward()
+    await settle()
+    expect(go.mock.calls).toEqual([[1]])
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+    expect(historyNow()).toMatchObject({ hash: '#/song/B', state: { idx: 1 } })
+    expect(formValues()['곡 제목']).toBe('멈춤 뒤 버릴 초안')
+
+    // 대화상자가 열린 채 기록 목록 등으로 폼 항목(두 칸 뒤)에 돌아온다: 멈춤이 풀린다(새로 묻지 않고 대화상자는 그대로)
+    await historyGo(-2)
+    expect(historyNow()).toEqual(onForm)
+    expect(openDialog()?.textContent).toContain(LEAVE_TEXT)
+
+    // 나가기: 폼 항목을 다시 받아들이지 않고 '취소'처럼 떠난다(목록에서 연 신규 폼이라 history.back()으로 목록)
+    await press(button('나가기'), 1)
+    await settle()
+    expect(openDialog()).toBeNull()
+    expect(isList()).toBe(true)
+    expect(historyNow()).toEqual({ hash: '#/', state: { idx: 0 }, length: onForm.length })
+    expect(unloadPrevented()).toBe(false)
+    expect(go.mock.calls).toEqual([[1], [-2]])
+
+    // 버린 초안은 다시 묻지 않는다: 앞으로 가면 그 항목의 폼이 빈 값으로 새로 시작하고, 다시 뒤로 가도 묻지 않는다
+    await historyGo(1)
+    expect(openDialog()).toBeNull()
+    expect(historyNow()).toEqual(onForm)
+    expect(formValues()).toEqual(EMPTY_FORM)
+    expect(unloadPrevented()).toBe(false)
+    await historyGo(-1)
+    expect(openDialog()).toBeNull()
+    expect(isList()).toBe(true)
+    expect(songWrites(setItem)).toBe(0)
   })
 })
