@@ -485,15 +485,16 @@ function syncWithBrowser(arrival: boolean): void {
   }
 
   if (here.idx === null && here.hash === current.hash) {
-    // 같은 주소를 주소창에서 다시 연 경우 등. 같은 주소 다시 열기는 이동 종류에 따라 두 모양으로 온다(헤드리스
-    // Chromium에서 CDP Page.navigate의 전환 종류를 바꿔 확인했다. 실제 주소창 입력·다른 브라우저는 미검증):
-    // - 현재 항목의 state만 사라진다(address_bar·auto_bookmark. 기록 항목 수는 그대로).
-    // - 같은 주소의 state 없는 새 항목이 쌓인다(typed·link). 이 경우 아래처럼 같은 순번을 붙이므로 같은 순번의
-    //   항목이 둘 생긴다(docs/release-checklist.md 10절 R3-3의 알려진 예외).
-    // 어느 쪽이든 같은 항목으로 보고 화면은 그대로 둔 채 순번·표시만 다시 붙인다. 새 항목으로 보고 되돌리면 엉뚱한
-    // 항목으로 간다.
-    // 횟수를 센다: 새 항목이 쌓였으면 브라우저가 한 칸 뒤로 옮겨 앞으로 항목이 지워졌을 수 있어, 그 전에 막은 이동의
-    // proceed()가 go()로 원래 목적지에 닿는다는 보장이 없다(blockBrowserNavigation)
+    // 같은 주소를 주소창에서 다시 연 경우 등: 같은 주소의 state 없는 새 항목이 쌓인다(앞으로 항목이 있었으면 지워진다).
+    // 아래처럼 같은 순번을 붙이므로 같은 순번의 항목이 둘 생긴다(docs/release-checklist.md 10절 R3-3의 알려진 예외).
+    // 헤드리스 Chromium에서 같은 주소로 가는 이동 18가지를 확인했다(실제 주소창 입력·다른 브라우저는 미검증). CDP
+    // Page.navigate의 전환 종류 typed·link 등은 이렇게 새 항목을 쌓고, address_bar·auto_bookmark와 같은 주소 링크 누르기·
+    // location.assign 등은 항목 수와 history.state를 그대로 둔 채 popstate만 보내(address_bar·auto_bookmark의 event.state는
+    // null) history.state를 읽는 이 라우터에서는 이 분기에 오지 않는다. 현재 항목의 state만 지워지는 모양은 나오지
+    // 않았다. 오면 같은 항목이므로 순번·표시를 다시 붙이는 것은 맞고, 그 대가는 blockBrowserNavigation에 적었다.
+    // 같은 항목으로 보고 화면은 그대로 둔 채 순번·표시만 다시 붙인다. 새 항목으로 보고 되돌리면 엉뚱한 항목으로 간다.
+    // 횟수를 센다: 새 항목이 쌓이면서 앞으로 항목이 지워졌을 수 있어, 그 전에 막은 이동의 proceed()가 go()로 원래
+    // 목적지에 닿는다는 보장이 없다(blockBrowserNavigation)
     window.history.replaceState(stateOf(current), '')
     sameAddressReopens += 1
     return
@@ -570,11 +571,11 @@ function acceptBrowserEntry(here: BrowserEntry): void {
  * 히스토리도 늘어난다. 같은 거리만큼 go()로 돌아가거나(새 항목이 생기지 않음) replaceState만 쓴다.
  * proceed()('나가기')는 막은 항목으로 같은 거리만큼 다시 간다. 다만 막은 뒤 같은 주소 다시 열기가 있었으면(확인 창을
  * 둔 채 주소창에서 지금 주소로 Enter) go()로 가지 않고 앱의 '취소'처럼 폼을 떠난다(leaveFormNow: 신규는 목록, 수정은
- * 그 곡 뷰어로). 다시 열기는 같은 주소의 새 항목을 쌓아 브라우저를 한 칸 옮기고 앞으로 항목을 지우거나, 현재 항목의
- * state만 지운다(syncWithBrowser). 둘은 history.length로도 가릴 수 없다(앞으로 항목 하나가 지워지고 하나가 쌓이면 길이가
- * 같다). 앞쪽이면 go()가 복제 항목(확정 항목과 해시·순번이 같다)에 닿거나 기록 끝을 넘어 아무 데도 가지 않아, 이탈
- * 확인이 꺼진 폼이 남고 그 뒤 입력이 묻지 않고 사라진다. 대가: state만 지워진 경우에도 목적지는 막은 항목이 아니라
- * 목록·뷰어다.
+ * 그 곡 뷰어로). 다시 열기는 같은 주소의 새 항목을 쌓아 브라우저를 한 칸 옮기고 앞으로 항목을 지운다(syncWithBrowser).
+ * 그러면 go()가 복제 항목(확정 항목과 해시·순번이 같다)에 닿거나 기록 끝을 넘어 아무 데도 가지 않아, 이탈 확인이 꺼진
+ * 폼이 남고 그 뒤 입력이 묻지 않고 사라진다. 현재 항목의 state만 지우는 다시 열기도 같은 분기에서 세는데(헤드리스
+ * Chromium에서는 나오지 않았다), 둘은 history.length로 가릴 수 없다(앞으로 항목 하나가 지워지고 하나가 쌓이면 길이가
+ * 같다). 대가: 그런 다시 열기가 오면 그때도 목적지는 막은 항목이 아니라 목록·뷰어다.
  */
 function blockBrowserNavigation(here: StampedEntry, delta: number, active: NavigationBlocker): void {
   const origin = getConfirmed()
