@@ -14,7 +14,7 @@ import { createRoot } from 'react-dom/client'
 import type { Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LIST_HASH, NEW_HASH, editHash, parseHash, songHash } from '../src/router.ts'
-import type { Route } from '../src/router.ts'
+import type { FormRoute, Route } from '../src/router.ts'
 
 type RouterModule = typeof import('../src/router.ts')
 
@@ -996,7 +996,7 @@ describe('히스토리 이동', () => {
       expect(go.mock.calls).toEqual([[1]])
     })
 
-    it('멈춤 중 앱 이동은 미루지 않고 바로 하며 멈춤을 푼다(다음 브라우저 이동은 새 차단으로 되돌린다)', async () => {
+    it('멈춤 중 앱 이동은 미루지 않고 바로 하며 멈춤을 푼다: 멈춘 칸을 그 칸의 순번 그대로 목적지 주소로 바꾸고(표시 없음, history.back 없음), 다음 브라우저 이동은 새 차단으로 되돌린다', async () => {
       await mount()
       await acceptMisnumberedForm([
         { hash: songHash('x'), idx: 1 },
@@ -1004,21 +1004,27 @@ describe('히스토리 이동', () => {
       ])
       const { proceeds } = installBlocker()
       const go = spyGo(false)
+      const back = vi.spyOn(window.history, 'back')
       window.history.forward()
       await settle()
       expect(proceeds).toHaveLength(2)
 
-      // 저장 완료 뒤 새 곡 뷰어로: 브라우저가 지금 가리키는 항목(곡 z 자리)을 확정 항목 순번으로 바꾼다
+      // 저장 완료 뒤 새 곡 뷰어로: 브라우저가 지금 가리키는 멈춘 칸(곡 z, 순번 2)을 그 칸의 순번 그대로 뷰어 주소로 바꾼다.
+      // fromList는 붙이지 않는다(그 칸 바로 앞이 목록이라는 보장이 없다). 11차 전에는 폼의 순번과 fromList를 이 칸에 썼다.
+      // 이 기록은 멈춘 칸의 순번이 폼과 같은 2라 순번으로는 둘을 가리지 못한다(순번이 다른 기록은 '멈춤 중 앱 이동' 묶음)
       await run(() => router.finishNewSave('q'))
       expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
-      expect(snapshot()).toMatchObject({ hash: songHash('q'), state: { idx: 2, fromList: true } })
+      expect(window.location.hash).toBe(songHash('q'))
+      expect(window.history.state).toEqual({ idx: 2 })
+      expect(back).not.toHaveBeenCalled()
 
       window.history.back()
       await settle()
       expect(go.mock.calls).toEqual([[1], [1]])
       expect(proceeds).toHaveLength(3)
       expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
-      expect(snapshot()).toMatchObject({ hash: songHash('q'), state: { idx: 2, fromList: true } })
+      expect(window.location.hash).toBe(songHash('q'))
+      expect(window.history.state).toEqual({ idx: 2 })
     })
 
     it('멈춤 중 받은 proceed는 그사이 다른 이동이 확정되면(저장 후 이동) 아무것도 하지 않는다: 나중에 새로 멈춘 동안 불러도 그 도착 항목을 받아들이지 않고, 새 멈춤에서 받은 proceed만 받아들인다', async () => {
@@ -1090,13 +1096,15 @@ describe('히스토리 이동', () => {
       await run(() => router.finishNewSave('q'))
       expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
 
-      // 다음 뒤로가기는 새 차단이다. 그 되돌리기가 확정 항목(곡 q)에 닿아 끝나도, 멈추기 전에 미룬 이동(곡 r 열기)은 하지 않는다
+      // 다음 뒤로가기는 새 차단이다. 그 되돌리기가 확정 항목(곡 q)에 닿아 끝나도, 멈추기 전에 미룬 이동(곡 r 열기)은 하지 않는다.
+      // 곡 q 항목은 멈춘 칸(곡 z, 순번 2)을 고쳐 쓴 것이라 표시가 없다(멈춤 중 앱 이동)
       window.history.back()
       await settle()
       expect(go.mock.calls).toEqual([[1], [1]])
       expect(proceeds).toHaveLength(3)
       expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
-      expect(snapshot()).toMatchObject({ hash: songHash('q'), state: { idx: 2, fromList: true } })
+      expect(window.location.hash).toBe(songHash('q'))
+      expect(window.history.state).toEqual({ idx: 2 })
     })
 
     describe('popstate는 위치가 같아도 새 도착이고, 같은 도착의 짝 이벤트로 넘기는 것은 hashchange뿐이다', () => {
@@ -1332,6 +1340,953 @@ describe('히스토리 이동', () => {
         expect(renders).toHaveLength(renderCount)
         expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 5 } })
         expect(go.mock.calls).toEqual([[1]])
+      })
+    })
+
+    describe('멈춤 중 폼을 떠나는 앱 이동(취소·나가기·저장 뒤)은 멈춘 칸을 그 칸의 순번 그대로 목적지 주소로 바꾼다(표시 없음, history.back 없음)', () => {
+      // 멈춤 중에는 브라우저가 확정 항목(폼)이 아니라 멈춘 칸에 있다. 11차 전에는 앱 이동이 폼을 기준으로 해서 멈춘 칸에 폼의
+      // 순번을 쓰거나(순번이 실제 위치보다 커짐) 멈춘 칸에서 history.back()을 불러(목적지가 틀림), 그 뒤 막은 이동의 되돌리기가
+      // 기록 끝을 넘어 끝나지 않고 앱 이동이 계속 미뤄졌다(10차 반박 검증 V5-10-N1·V6-10-N1·N2·V5-10-N2).
+      // 순번이 위치와 맞는 기록에서 멈춤을 만들려고, 주 스레드가 바빠 라우터의 되돌리기 history.go()가 도착을 만들지 못하는 동안
+      // 사용자가 폼 앞 두 항목을 오간 것을 흉내 낸다. 라우터의 go를 첫 차단 1번 + 다시 막기 한도만큼 삼키면 그다음 도착에서
+      // 멈춘다. 한 칸씩 오가면(뒤로·뒤로·앞으로·뒤로…) 폼 두 칸 앞 항목에서 멈춘다.
+      // 아래 setBlocking(false)는 useLeaveGuard·SongFormPage가 이동 함수 전에 부르는 disarm('나가기'·저장 성공)을 흉내 낸다
+
+      /** 주소창에 다른 주소를 넣어 연 것: state 없는 새 항목을 쌓고 popstate를, 조각이 바뀌었으면 hashchange도 보낸다 */
+      async function openAddress(hash: string): Promise<void> {
+        const fragmentChanged = window.location.hash !== hash
+        await run(() => {
+          window.history.pushState(null, '', hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+          if (fragmentChanged) window.dispatchEvent(new HashChangeEvent('hashchange'))
+        })
+        await settle()
+      }
+
+      /** 라우터의 go를 첫 차단 1번 + 다시 막기 한도만큼 삼키는 동안 폼 앞 두 항목을 한 칸씩 오가 두 칸 앞 항목에서 멈춘다 */
+      async function holdTwoBackWhileBusy(go: ReturnType<typeof spyGo>, last: () => Promise<void> = goBack): Promise<void> {
+        for (let i = 0; i < 1 + REBLOCK_LIMIT; i += 1) go.mockImplementationOnce(() => {})
+        for (const step of ['back', 'back', 'forward', 'back', 'forward', 'back', 'forward'] as const) {
+          if (step === 'back') window.history.back()
+          else window.history.forward()
+          await settle()
+        }
+        await last()
+      }
+
+      async function goBack(): Promise<void> {
+        window.history.back()
+        await settle()
+      }
+
+      type Open = 'newFromList' | 'newByAddress' | 'editFromViewer' | 'editByAddress'
+
+      /**
+       * 목록(0) → 곡 b 뷰어(1) → 주소 '#/' 열기(2) 뒤에 폼을 연다.
+       * - 신규: 목록에서 곡 추가 또는 주소 '#/new' 열기(순번 3). 두 칸 앞은 곡 b 뷰어(순번 1)
+       * - 수정: 목록에서 곡 a → 곡 수정(순번 4. 두 칸 앞은 목록 순번 2) 또는 주소 '#/edit/a' 열기(순번 3. 두 칸 앞은 곡 b 뷰어)
+       */
+      async function openForm(open: Open): Promise<FormRoute> {
+        await run(() => router.openSongFromList('b'))
+        await openAddress(LIST_HASH)
+        expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 2 } })
+        if (open === 'newFromList') {
+          await run(() => router.openNewSong())
+          expect(window.history.state).toEqual({ idx: 3, fromList: true })
+          return { name: 'new' }
+        }
+        if (open === 'newByAddress') {
+          await openAddress(NEW_HASH)
+          expect(window.history.state).toEqual({ idx: 3 })
+          return { name: 'new' }
+        }
+        if (open === 'editFromViewer') {
+          await run(() => router.openSongFromList('a'))
+          await run(() => router.openEditFromViewer('a'))
+          expect(window.history.state).toEqual({ idx: 4, fromViewer: true })
+          return { name: 'edit', songId: 'a' }
+        }
+        await openAddress(editHash('a'))
+        expect(window.history.state).toEqual({ idx: 3 })
+        return { name: 'edit', songId: 'a' }
+      }
+
+      it.each([
+        { label: '신규 저장(목록에서 연 폼)', open: 'newFromList', move: 'save', held: { hash: songHash('b'), idx: 1 }, to: songHash('q') },
+        { label: '신규 저장(주소로 연 폼)', open: 'newByAddress', move: 'save', held: { hash: songHash('b'), idx: 1 }, to: songHash('q') },
+        { label: '수정 저장(뷰어에서 연 폼)', open: 'editFromViewer', move: 'save', held: { hash: LIST_HASH, idx: 2 }, to: songHash('a') },
+        { label: '수정 저장(주소로 연 폼)', open: 'editByAddress', move: 'save', held: { hash: songHash('b'), idx: 1 }, to: songHash('a') },
+        { label: '신규 취소·나가기(목록에서 연 폼)', open: 'newFromList', move: 'leave', held: { hash: songHash('b'), idx: 1 }, to: LIST_HASH },
+        { label: '신규 취소·나가기(주소로 연 폼)', open: 'newByAddress', move: 'leave', held: { hash: songHash('b'), idx: 1 }, to: LIST_HASH },
+        { label: '수정 취소·나가기(뷰어에서 연 폼)', open: 'editFromViewer', move: 'leave', held: { hash: LIST_HASH, idx: 2 }, to: songHash('a') },
+        { label: '수정 취소·나가기(주소로 연 폼)', open: 'editByAddress', move: 'leave', held: { hash: songHash('b'), idx: 1 }, to: songHash('a') },
+      ] as const)(
+        '$label: 멈춘 칸($held.hash, 순번 $held.idx)을 $to 주소로 바꾸고, 이어서 쌓은 항목은 그 순번 + 1, 그 항목에서 두 칸 앞을 고르면 go(2)로 되돌리기가 끝난다',
+        async ({ open, move, held, to }) => {
+          await mount()
+          const form = await openForm(open)
+          const formIdx = (window.history.state as { idx: number }).idx
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(false)
+          const back = vi.spyOn(window.history, 'back')
+          await holdTwoBackWhileBusy(go)
+          // 첫 차단 1 + 다시 막기 6 + 멈춤 1번 묻고, 화면은 폼 그대로, 브라우저는 폼 두 칸 앞 항목에 있다
+          expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 1)
+          expect(lastRoute()).toEqual(form)
+          expect(snapshot()).toMatchObject({ hash: held.hash, state: { idx: formIdx - 2 } })
+          expect(held.idx).toBe(formIdx - 2)
+          const length = window.history.length
+          const gosBefore = go.mock.calls.length
+          const backsBefore = back.mock.calls.length
+
+          setBlocking(false)
+          await run(() => {
+            if (move === 'leave') router.leaveForm(form)
+            else if (form.name === 'new') router.finishNewSave('q')
+            else router.finishEditSave(form.songId)
+          })
+          await settle()
+          expect(back.mock.calls.length).toBe(backsBefore)
+          expect(go.mock.calls.length).toBe(gosBefore)
+          expect(lastRoute()).toEqual(parseHash(to))
+          expect(snapshot()).toEqual({ hash: to, state: { idx: held.idx }, length })
+
+          // 이어서 쌓는 항목(목록에서 곡 추가, 뷰어에서 곡 수정)은 그 칸의 순번 + 1이다(폼의 순번 + 1이 아니다)
+          const destination = parseHash(to)
+          const next: FormRoute =
+            destination.name === 'song' ? { name: 'edit', songId: destination.songId } : { name: 'new' }
+          await run(() => {
+            if (next.name === 'edit') router.openEditFromViewer(next.songId)
+            else router.openNewSong()
+          })
+          expect(window.history.state).toEqual(
+            next.name === 'edit' ? { idx: held.idx + 1, fromViewer: true } : { idx: held.idx + 1, fromList: true },
+          )
+          const onNext = snapshot()
+
+          // 그 폼에 초안이 있는 채 기록 목록에서 두 칸 앞을 고른다: 막고 go(2)로 되돌려 그 폼 항목에 돌아온다.
+          // 순번이 실제 위치보다 컸으면 go가 기록 끝을 넘어 되돌리기가 끝나지 않는다(11차 전 V5-10-N1)
+          setBlocking(true)
+          window.history.go(-2)
+          await settle()
+          expect(go.mock.calls.slice(gosBefore)).toEqual([[-2], [2]])
+          expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 2)
+          expect(snapshot()).toEqual(onNext)
+          expect(lastRoute()).toEqual(next)
+
+          // 되돌리기가 끝났으므로 앱 이동이 미뤄지지 않는다: '나가기' 뒤 앱 뒤로가 그 칸(목적지)에 닿는다
+          setBlocking(false)
+          await run(() => router.leaveForm(next))
+          await settle()
+          expect(lastRoute()).toEqual(destination)
+          expect(snapshot()).toEqual({ hash: to, state: { idx: held.idx }, length: onNext.length })
+        },
+      )
+
+      it('멈춤 중이라도 브라우저가 확정 항목(폼)에 있으면 원래 길로 간다: 목록에서 연 신규 폼의 취소는 history.back()이다', async () => {
+        // 멈춘 뒤 이벤트 처리 전에 폼 항목에 돌아온 순간(멈춤이 아직 풀리지 않음)을 흉내 낸다: 멈춘 칸에서 폼 항목으로 가는
+        // 이동의 이벤트를 보내지 않고 history.replaceState로 폼 항목처럼 고친 뒤 앱 이동을 부른다
+        await mount()
+        const form = await openForm('newFromList')
+        const { proceeds, setBlocking } = installBlocker()
+        const go = spyGo(false)
+        await holdTwoBackWhileBusy(go)
+        expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 1)
+        window.history.replaceState({ idx: 3, fromList: true }, '', NEW_HASH)
+        const back = vi.spyOn(window.history, 'back')
+
+        setBlocking(false)
+        await run(() => router.leaveForm(form))
+        expect(back).toHaveBeenCalledTimes(1)
+        await settle()
+        // 이 칸 바로 앞 항목(목록, 순번 0)에 닿는다. 출발 항목 바로 앞 순번이 아니라(거리 3) 앱 뒤로로 치지 않지만 이탈 확인을
+        // 껐으므로 받아들인다
+        expect(lastRoute()).toEqual({ name: 'list' })
+        expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+      })
+    })
+
+    describe('앱이 부른 뒤로(history.back)가 확정 항목과 해시·순번이 같은 다른 항목에 닿으면 그 항목을 목적지 주소로 바꾼다(시간 창 없음)', () => {
+      // 같은 주소를 주소창에서 새 항목으로 다시 열면(점검표 10절 R3-3) 같은 해시·순번의 항목이 둘 생긴다. 뒤쪽 항목에서 앱이
+      // history.back()을 부르면 앞쪽 항목에 닿는데, 해시·순번이 확정 항목과 같아 11차 전에는 아무 일도 하지 않았다. 폼은
+      // '나가기'·저장으로 이탈 확인을 끈 채 남아 그 뒤 입력이 묻지 않고 사라졌다(10차 반박 검증 V2-N3·V3-10-N2).
+      // 아래 setBlocking(false)는 이동 함수 전에 부르는 disarm을 흉내 낸다
+
+      /** 같은 주소를 새 항목으로 다시 연 것: 같은 해시의 state 없는 새 항목을 쌓고 popstate만 보낸다(조각이 같아 hashchange 없음) */
+      async function reopenSameAddress(): Promise<void> {
+        await run(() => {
+          window.history.pushState(null, '', window.location.hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+        })
+        await settle()
+      }
+
+      type Kind = 'leaveNew' | 'leaveEdit' | 'finishEdit' | 'backToList'
+
+      /** 확정 항목과 같은 해시·순번의 항목을 하나 더 쌓고(뒤쪽 항목에 있다), 그 화면에서 앱이 뒤로가는 함수를 돌려준다 */
+      async function stackDuplicate(kind: Kind): Promise<{ appBack: () => void; to: string; idx: number }> {
+        if (kind === 'leaveNew') {
+          await run(() => router.openNewSong())
+          await reopenSameAddress()
+          expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+          return { appBack: () => router.leaveForm({ name: 'new' }), to: LIST_HASH, idx: 1 }
+        }
+        if (kind === 'backToList') {
+          await run(() => router.openSongFromList('a'))
+          await reopenSameAddress()
+          expect(snapshot()).toMatchObject({ hash: songHash('a'), state: { idx: 1, fromList: true } })
+          return { appBack: () => router.goBackToList(), to: LIST_HASH, idx: 1 }
+        }
+        await run(() => router.openSongFromList('a'))
+        await run(() => router.openEditFromViewer('a'))
+        await reopenSameAddress()
+        expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 2, fromViewer: true } })
+        return {
+          appBack: () => {
+            if (kind === 'leaveEdit') router.leaveForm({ name: 'edit', songId: 'a' })
+            else router.finishEditSave('a')
+          },
+          to: songHash('a'),
+          idx: 2,
+        }
+      }
+
+      it.each([
+        { label: 'leaveForm 신규(목록에서 연 폼) → 목록', kind: 'leaveNew', late: false },
+        { label: 'leaveForm 수정(뷰어에서 연 폼) → 그 곡 뷰어', kind: 'leaveEdit', late: false },
+        { label: 'finishEditSave(뷰어에서 연 폼) → 그 곡 뷰어', kind: 'finishEdit', late: false },
+        { label: 'goBackToList(목록에서 연 뷰어) → 목록', kind: 'backToList', late: false },
+        { label: 'leaveForm 신규 → 목록, 도착이 1초 넘게 늦음', kind: 'leaveNew', late: true },
+        { label: 'leaveForm 수정 → 그 곡 뷰어, 도착이 1초 넘게 늦음', kind: 'leaveEdit', late: true },
+        { label: 'finishEditSave → 그 곡 뷰어, 도착이 1초 넘게 늦음', kind: 'finishEdit', late: true },
+        { label: 'goBackToList → 목록, 도착이 1초 넘게 늦음', kind: 'backToList', late: true },
+      ] as const)('$label', async ({ kind, late }) => {
+        // 도착이 늦은 경우: 앱이 history.back()을 부른 뒤 도착을 처리할 때까지 시계를 1.5초 앞당긴다(주 스레드가 바쁜 경우)
+        const realNow = performance.now.bind(performance)
+        let offset = 0
+        vi.spyOn(performance, 'now').mockImplementation(() => realNow() + offset)
+        await mount()
+        const { appBack, to, idx } = await stackDuplicate(kind)
+        if (kind !== 'backToList') installBlocker().setBlocking(false)
+        const length = window.history.length
+        const back = vi.spyOn(window.history, 'back')
+
+        await run(appBack)
+        expect(back).toHaveBeenCalledTimes(1)
+        if (late) offset = 1500
+        await settle()
+        expect(lastRoute()).toEqual(parseHash(to))
+        expect(snapshot()).toEqual({ hash: to, state: { idx }, length })
+      })
+
+      it('대조 1: 앱 뒤로가 다른 항목(출발 항목 바로 앞 순번)에 닿으면 바꾸지 않고 그 항목을 그대로 받아들인다', async () => {
+        await mount()
+        await run(() => router.openSongFromList('a'))
+        await run(() => router.openEditFromViewer('a'))
+        installBlocker().setBlocking(false)
+        await run(() => router.leaveForm({ name: 'edit', songId: 'a' }))
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'song', songId: 'a' })
+        expect(window.location.hash).toBe(songHash('a'))
+        expect(window.history.state).toEqual({ idx: 1, fromList: true })
+      })
+
+      it('대조 2: 앱 뒤로가 없으면(사용자 뒤로가기) 같은 해시·순번 항목에 닿아도 아무것도 하지 않는다(화면·초안·주소 그대로, 묻지 않음)', async () => {
+        await mount()
+        await stackDuplicate('leaveNew')
+        const { proceeds } = installBlocker()
+        const renderCount = renders.length
+        window.history.back()
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'new' })
+        expect(renders).toHaveLength(renderCount)
+        expect(proceeds).toHaveLength(0)
+        expect(window.location.hash).toBe(NEW_HASH)
+        expect(window.history.state).toEqual({ idx: 1, fromList: true })
+      })
+
+      it('대조 3: 앱 뒤로가 아직 도착하지 않았을 때 확정 항목 위치에서 온 hashchange·pageshow(새 도착이 아님)에는 바꾸지 않고, 그 뒤 실제 도착(popstate)에서 바꾼다', async () => {
+        await mount()
+        const { appBack } = await stackDuplicate('leaveNew')
+        installBlocker().setBlocking(false)
+        // 앱의 history.back()이 아직 이동하지 않은 동안을 흉내 낸다(이동하지 않게 막는다)
+        const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+        await run(appBack)
+        expect(back).toHaveBeenCalledTimes(1)
+        await run(() => {
+          window.dispatchEvent(new HashChangeEvent('hashchange'))
+          window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
+        })
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'new' })
+        expect(window.history.state).toEqual({ idx: 1, fromList: true })
+
+        back.mockRestore()
+        window.history.back()
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'list' })
+        expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 1 } })
+      })
+
+      it('대조 4: 다른 확정 항목에서 부른 앱 뒤로(도착하지 않고 남은 대기)는 쓰지 않는다: 그 뒤 수정 폼에서 사용자 뒤로가기가 같은 해시·순번 항목에 닿아도 폼을 떠나지 않는다', async () => {
+        await mount()
+        await run(() => router.openSongFromList('a'))
+        // 뷰어(순번 1)에서 부른 목록 복귀가 이동하지 못하고 대기만 남은 경우
+        const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+        await run(() => router.goBackToList())
+        expect(back).toHaveBeenCalledTimes(1)
+        back.mockRestore()
+        await run(() => router.openEditFromViewer('a'))
+        const { proceeds } = installBlocker()
+        await reopenSameAddress()
+        expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 2, fromViewer: true } })
+        const renderCount = renders.length
+
+        window.history.back()
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'edit', songId: 'a' })
+        expect(renders).toHaveLength(renderCount)
+        expect(proceeds).toHaveLength(0)
+        expect(window.location.hash).toBe(editHash('a'))
+        expect(window.history.state).toEqual({ idx: 2, fromViewer: true })
+      })
+
+      it('보정한 뒤에는 앱 뒤로 대기가 남지 않는다: 곧바로 다시 연 신규 폼의 취소(history.back)가 무시되지 않고 목록에 돌아간다', async () => {
+        // 대기가 남으면 그 뒤 1초 동안 부른 history.back()이 연타로 보고 무시된다(backOnce). 이 시험은 몇 ms 안에 끝나므로
+        // 두 번째 취소는 첫 앱 뒤로부터 1초 안에 불린다
+        await mount()
+        const { appBack } = await stackDuplicate('leaveNew')
+        installBlocker().setBlocking(false)
+        const back = vi.spyOn(window.history, 'back')
+        await run(appBack)
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'list' })
+        expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 1 } })
+
+        await run(() => router.openNewSong())
+        expect(window.history.state).toEqual({ idx: 2, fromList: true })
+        await run(() => router.leaveForm({ name: 'new' }))
+        expect(back).toHaveBeenCalledTimes(2)
+        await settle()
+        expect(lastRoute()).toEqual({ name: 'list' })
+        expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 1 } })
+      })
+    })
+
+    describe('멈춤 중 도착한 순번 없는 항목(멈춤 중 주소창 입력)에는 멈춘 칸 기준 순번을 붙인다', () => {
+      /** 주소창에 주소를 넣어 연 것: state 없는 새 항목을 쌓고 popstate를, 조각이 바뀌었으면 hashchange도 보낸다 */
+      async function openAddress(hash: string): Promise<void> {
+        const fragmentChanged = window.location.hash !== hash
+        await run(() => {
+          window.history.pushState(null, '', hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+          if (fragmentChanged) window.dispatchEvent(new HashChangeEvent('hashchange'))
+        })
+        await settle()
+      }
+
+      /** 목록(0) → 곡 b 뷰어(1) → 주소 '#/'(2) → 곡 추가(3, 초안). 라우터 go 7번을 삼키는 동안 한 칸씩 오간다(마지막 이동은 인수) */
+      async function busyFromNewForm(last: () => Promise<void>) {
+        await run(() => router.openSongFromList('b'))
+        await openAddress(LIST_HASH)
+        await run(() => router.openNewSong())
+        expect(window.history.state).toEqual({ idx: 3, fromList: true })
+        const blocker = installBlocker()
+        const go = spyGo(false)
+        for (let i = 0; i < 1 + REBLOCK_LIMIT; i += 1) go.mockImplementationOnce(() => {})
+        for (const step of ['back', 'back', 'forward', 'back', 'forward', 'back', 'forward'] as const) {
+          if (step === 'back') window.history.back()
+          else window.history.forward()
+          await settle()
+        }
+        await last()
+        return { ...blocker, go }
+      }
+
+      async function backToViewerB(): Promise<void> {
+        window.history.back()
+        await settle()
+        expect(snapshot()).toMatchObject({ hash: songHash('b'), state: { idx: 1, fromList: true } })
+      }
+
+      it('다른 주소: 멈춘 칸(곡 b 뷰어, 순번 1) + 1. 다시 묻기만 하고(화면 그대로), 그 뒤 저장하면 그 항목을 같은 순번으로 바꾼다', async () => {
+        await mount()
+        const { proceeds, setBlocking, go } = await busyFromNewForm(backToViewerB)
+        expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 1)
+
+        await openAddress(songHash('c'))
+        expect(window.history.state).toEqual({ idx: 2 })
+        expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 2)
+        expect(lastRoute()).toEqual({ name: 'new' })
+        expect(go.mock.calls).toHaveLength(1 + REBLOCK_LIMIT)
+
+        setBlocking(false)
+        await run(() => router.finishNewSave('q'))
+        expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
+        expect(window.location.hash).toBe(songHash('q'))
+        expect(window.history.state).toEqual({ idx: 2 })
+      })
+
+      it('같은 주소(멈춘 칸 주소를 다시 엶): 멈춘 칸과 같은 순번. popstate라 새 도착으로 보고 기록은 움직이지 않은 채 다시 묻는다', async () => {
+        await mount()
+        const { proceeds, go } = await busyFromNewForm(backToViewerB)
+
+        // 멈춘 칸(곡 b 뷰어) 다음에 같은 주소의 state 없는 새 항목이 쌓인다(그 뒤 항목은 기록에서 사라진다)
+        await openAddress(songHash('b'))
+        expect(window.location.hash).toBe(songHash('b'))
+        expect(window.history.state).toEqual({ idx: 1 })
+        expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 2)
+        expect(lastRoute()).toEqual({ name: 'new' })
+        expect(go.mock.calls).toHaveLength(1 + REBLOCK_LIMIT)
+      })
+
+      it('다시 막기 한도까지 간 뒤 되돌리는 중 순번 없는 도착(주소창 입력)에는 막은 도착 칸(목록, 순번 2) 기준 순번 3을 붙이고 멈춘다. 그 뒤 저장은 그 순번을 쓴다', async () => {
+        await mount()
+        // 마지막(8번째) 도착을 뒤로가기 대신 주소창 입력으로 만든다(목록 순번 2 다음에 새 항목이 쌓이고 폼 항목은 기록에서
+        // 지워진다). 11차 C1-2 전에는 확정 순번 + 1(4)을 붙여 실제 위치(3)보다 1 큰 순번 틈이 생겼다
+        const { proceeds, setBlocking, go } = await busyFromNewForm(() => openAddress(songHash('c')))
+        expect(proceeds).toHaveLength(1 + REBLOCK_LIMIT + 1)
+        expect(go.mock.calls).toHaveLength(1 + REBLOCK_LIMIT)
+        expect(window.location.hash).toBe(songHash('c'))
+        expect(window.history.state).toEqual({ idx: 3 })
+
+        setBlocking(false)
+        await run(() => router.finishNewSave('q'))
+        expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
+        expect(window.history.state).toEqual({ idx: 3 })
+      })
+    })
+
+    describe('되돌리는 중 주소창 입력·문서를 떠나는 이동, 확인 창이 열린 동안 같은 주소 다시 열기, 닿지 않은 proceed(11차 비판 검토 C1)', () => {
+      /** 주소창에 주소를 넣어 연 것: state 없는 새 항목을 쌓고 popstate를, 조각이 바뀌었으면 hashchange도 보낸다 */
+      async function openAddress(hash: string): Promise<void> {
+        const fragmentChanged = window.location.hash !== hash
+        await run(() => {
+          window.history.pushState(null, '', hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+          if (fragmentChanged) window.dispatchEvent(new HashChangeEvent('hashchange'))
+        })
+        await settle()
+      }
+
+      /** 같은 주소를 새 항목으로 다시 연 것: 같은 해시의 state 없는 새 항목을 쌓고(앞으로 항목은 지워진다) popstate만 보낸다 */
+      async function reopenAsNewEntry(): Promise<void> {
+        await run(() => {
+          window.history.pushState(null, '', window.location.hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+        })
+        await settle()
+      }
+
+      /** 같은 주소를 제자리에서 다시 연 것: 현재 항목의 state만 지우고 popstate만 보낸다(기록 항목 수 그대로) */
+      async function reopenInPlace(): Promise<void> {
+        await run(() => {
+          window.history.replaceState(null, '', window.location.hash)
+          window.dispatchEvent(new PopStateEvent('popstate', { state: null }))
+        })
+        await settle()
+      }
+
+      /** 문서를 떠나는 이동이 시작됐다(beforeunload). 기본 동작을 막았는지 돌려준다(라우터는 막지 않는다) */
+      async function startUnload(): Promise<boolean> {
+        const unload = new Event('beforeunload', { cancelable: true })
+        await run(() => {
+          window.dispatchEvent(unload)
+        })
+        return unload.defaultPrevented
+      }
+
+      describe('되돌리는 중 도착한 순번 없는 항목(주소창 입력)에는 막은 도착 칸 기준 순번을 붙인다', () => {
+        // 되돌리는 동안 브라우저는 확정 항목(폼)이 아니라 막은 도착 칸에 있으므로, 그때 주소창으로 연 새 항목은 그 칸 바로 뒤에
+        // 쌓인다(그 뒤 기록은 지워진다). 11차 비판 검토 전에는 확정 순번 + 1을 붙여, 뒤로를 막은 경우 순번이 실제 위치보다
+        // 1 컸다(순번 틈). 그 틈 때문에 다시 막을 때마다 엉뚱한 항목을 오가거나, 나중에 막은 이동을 되돌리는 go()가 기록 끝을
+        // 넘어 '나가기'·저장 뒤 이동이 계속 미뤄졌다(C1-2·C1-6). 되돌리기 go가 주소 입력보다 늦게 처리되는 순서(바쁜 동안 뒤로와
+        // 주소 입력)는 jsdom이 만들지 못하므로 되돌리기 go를 삼켜 흉내 낸다
+
+        it('한 칸 뒤로(목록, 순번 0)를 막은 뒤 다른 주소를 입력: 순번 1(막은 칸 + 1)을 붙이고, 폼 항목 자리를 지웠으므로 되돌리지 않고 멈춰 다시 묻는다. 나가기는 그 항목을 받아들인다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+
+          await openAddress(songHash('c'))
+          expect(window.location.hash).toBe(songHash('c'))
+          expect(window.history.state).toEqual({ idx: 1 })
+          expect(proceeds).toHaveLength(2)
+          expect(lastRoute()).toEqual({ name: 'new' })
+          expect(go.mock.calls).toEqual([[1]])
+
+          setBlocking(false)
+          await run(() => proceeds[1]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'c' })
+          expect(window.history.state).toEqual({ idx: 1 })
+          expect(go.mock.calls).toEqual([[1]])
+        })
+
+        it('한 칸 뒤로를 막은 뒤 폼 주소(#/new)를 입력: 붙인 순번(1)이 확정 항목과 같아 되돌리기를 끝내고 표시(fromList)도 확정 항목 것을 붙인다. 다시 묻지 않고, 나가기는 미뤄지지 않고 막은 항목(목록)으로 간다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+
+          await openAddress(NEW_HASH)
+          expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+          expect(proceeds).toHaveLength(1)
+          expect(lastRoute()).toEqual({ name: 'new' })
+          expect(go.mock.calls).toEqual([[1]])
+
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(go.mock.calls).toEqual([[1], [-1]])
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+        })
+
+        it('한 칸 앞으로(곡 c, 순번 2)를 막은 뒤 다른 주소를 입력: 순번 3(막은 칸 + 1)을 붙이고 그 거리만큼(두 칸) 다시 막아 폼 항목으로 돌아온다. 나가기는 그 항목(곡 d)으로 간다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          setBlocking(false)
+          await openAddress(songHash('c'))
+          window.history.back()
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'new' })
+          setBlocking(true)
+          const go = spyGo(true)
+          window.history.forward()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+          expect(snapshot()).toMatchObject({ hash: songHash('c'), state: { idx: 2 } })
+
+          await openAddress(songHash('d'))
+          expect(proceeds).toHaveLength(2)
+          expect(go.mock.calls).toEqual([[-1], [-2]])
+          expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+          expect(lastRoute()).toEqual({ name: 'new' })
+
+          setBlocking(false)
+          await run(() => proceeds[1]())
+          await settle()
+          expect(go.mock.calls).toEqual([[-1], [-2], [2]])
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'd' })
+          expect(snapshot()).toMatchObject({ hash: songHash('d'), state: { idx: 3 } })
+        })
+
+        /** 목록(0) → 곡 b 뷰어(1) → 주소 '#/'(2) → 곡 추가(3, 초안)에서 되돌리기 go 두 번을 삼키는 동안 두 번 뒤로(곡 b 도착) → 주소 곡 c */
+        async function holdAfterTwoBacksAndTypedAddress() {
+          await run(() => router.openSongFromList('b'))
+          await openAddress(LIST_HASH)
+          await run(() => router.openNewSong())
+          expect(window.history.state).toEqual({ idx: 3, fromList: true })
+          const blocker = installBlocker()
+          const go = spyGo(true)
+          go.mockImplementationOnce(() => {})
+          window.history.back()
+          await settle()
+          window.history.back()
+          await settle()
+          expect(blocker.proceeds).toHaveLength(2)
+          expect(snapshot()).toMatchObject({ hash: songHash('b'), state: { idx: 1, fromList: true } })
+
+          await openAddress(songHash('c'))
+          return { ...blocker, go }
+        }
+
+        it('바쁜 동안 두 번 뒤로(곡 b, 순번 1에서 되돌리는 중) 다른 주소를 입력: 순번 2를 붙이고, 폼 항목이 지워졌으므로 멈춰 다시 묻는다. 나가기는 그 항목을 받아들인다', async () => {
+          await mount()
+          const { proceeds, setBlocking, go } = await holdAfterTwoBacksAndTypedAddress()
+          expect(window.location.hash).toBe(songHash('c'))
+          expect(window.history.state).toEqual({ idx: 2 })
+          expect(proceeds).toHaveLength(3)
+          expect(go.mock.calls).toEqual([[1], [2]])
+          expect(lastRoute()).toEqual({ name: 'new' })
+
+          setBlocking(false)
+          await run(() => proceeds[2]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'c' })
+          expect(window.history.state).toEqual({ idx: 2 })
+        })
+
+        it('같은 멈춤에서 저장: 새 곡 뷰어가 그 칸의 순번(2)을 쓴다. 그 곡 수정 → 기록 목록으로 두 칸 뒤(곡 b) 고르기 → 막아 폼으로 돌아오고(go가 기록 끝을 넘지 않음), 나가기는 곡 b로 간다', async () => {
+          await mount()
+          const { proceeds, setBlocking, go } = await holdAfterTwoBacksAndTypedAddress()
+          setBlocking(false)
+          await run(() => router.finishNewSave('q'))
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'q' })
+          expect(snapshot()).toMatchObject({ hash: songHash('q'), state: { idx: 2 } })
+
+          await run(() => router.openEditFromViewer('q'))
+          setBlocking(true)
+          window.history.go(-2)
+          await settle()
+          expect(proceeds).toHaveLength(4)
+          expect(go.mock.calls).toEqual([[1], [2], [-2], [2]])
+          expect(lastRoute()).toEqual({ name: 'edit', songId: 'q' })
+          expect(snapshot()).toMatchObject({ hash: editHash('q'), state: { idx: 3, fromViewer: true } })
+
+          setBlocking(false)
+          await run(() => proceeds[3]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'b' })
+          expect(snapshot()).toMatchObject({ hash: songHash('b'), state: { idx: 1, fromList: true } })
+        })
+
+        it('막지 않는 동안(나가기·저장 뒤) 되돌리는 중 다른 주소를 입력: 막은 칸 + 1(순번 1)로 받아들인다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+          setBlocking(false)
+
+          await openAddress(songHash('z'))
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'z' })
+          expect(window.history.state).toEqual({ idx: 1 })
+          expect(proceeds).toHaveLength(1)
+          expect(go.mock.calls).toEqual([[1]])
+        })
+      })
+
+      describe('되돌리는 중 문서를 떠나는 이동이 시작되면(beforeunload) 되돌리기를 그만두고 멈춘다', () => {
+        // 헤드리스 Chromium에서 주 스레드가 바쁜 동안 뒤로를 두 번 누르고 둘째가 앱 앞의 다른 문서(about:blank)이면, 첫 도착을
+        // 막으며 부른 되돌리기 go(1)이 끝내 도착하지 않았다(이벤트 순서: popstate → go(1) 호출 → beforeunload → hashchange).
+        // 11차 비판 검토 전에는 되돌리기가 끝나지 않아 '나가기'·저장·취소가 계속 미뤄졌고, 폼은 이탈 확인이 꺼진 채 남아 그 뒤
+        // 입력이 사라졌다(C1-3). jsdom은 다른 문서로 가지 못하므로 되돌리기 go를 삼키고 beforeunload를 직접 보낸다
+
+        it('막는 동안: 기록을 더 움직이지 않고 그 자리(목록, 순번 0)에서 멈춰 다시 묻는다(기본 동작은 막지 않는다). 뒤따른 hashchange는 다시 묻지 않고, 나가기는 목록을 받아들인다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+
+          expect(await startUnload()).toBe(false)
+          expect(proceeds).toHaveLength(2)
+          await run(() => window.dispatchEvent(new HashChangeEvent('hashchange')))
+          await settle()
+          expect(proceeds).toHaveLength(2)
+          expect(lastRoute()).toEqual({ name: 'new' })
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+
+          setBlocking(false)
+          await run(() => proceeds[1]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+          expect(go.mock.calls).toEqual([[1]])
+        })
+
+        it('막지 않는 동안(나가기로 미뤄진 proceed): 지금 항목(목록)을 받아들이고 미룬 이동은 버린다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          // 되돌리기가 끝나지 않아 proceed는 미뤄졌다
+          expect(lastRoute()).toEqual({ name: 'new' })
+
+          await startUnload()
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+          expect(go.mock.calls).toEqual([[1]])
+          expect(proceeds).toHaveLength(1)
+        })
+
+        it('멈춘 뒤 늦게 온 되돌리기가 폼 항목에 도착하면 멈춤만 풀린다. 그 뒤 나가기는 앱의 취소처럼 폼을 떠나 목록으로 간다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(true)
+          window.history.back()
+          await settle()
+          await startUnload()
+          expect(proceeds).toHaveLength(2)
+
+          // 삼킨 되돌리기 go(1)이 늦게 도착한 것처럼 같은 이동을 보낸다
+          window.history.go(1)
+          await settle()
+          expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+          expect(proceeds).toHaveLength(2)
+          expect(lastRoute()).toEqual({ name: 'new' })
+
+          setBlocking(false)
+          await run(() => proceeds[1]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+          expect(go.mock.calls).toEqual([[1], [1]])
+        })
+
+        it('beforeunload 리스너는 되돌리는 동안만 건다: 되돌리기가 끝나면 떼고, 되돌리는 중 구독이 끝나도 뗀다. 되돌리는 중이 아닐 때의 beforeunload는 아무것도 하지 않는다', async () => {
+          const add = vi.spyOn(window, 'addEventListener')
+          const remove = vi.spyOn(window, 'removeEventListener')
+          const unloadCalls = (spy: { mock: { calls: unknown[][] } }) =>
+            spy.mock.calls.filter((call) => call[0] === 'beforeunload').length
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds } = installBlocker()
+          await startUnload()
+          expect(proceeds).toHaveLength(0)
+          expect(unloadCalls(add)).toBe(0)
+
+          window.history.back()
+          await settle()
+          // 막고 되돌리기(go(1))가 폼 항목에 도착해 끝났다
+          expect(proceeds).toHaveLength(1)
+          expect(unloadCalls(add)).toBe(1)
+          expect(unloadCalls(remove)).toBe(1)
+          await startUnload()
+          expect(proceeds).toHaveLength(1)
+
+          spyGo(true)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(2)
+          expect(unloadCalls(add)).toBe(2)
+          expect(unloadCalls(remove)).toBe(1)
+          const mounted = root
+          root = null
+          await act(async () => {
+            mounted?.unmount()
+          })
+          expect(unloadCalls(remove)).toBe(2)
+        })
+
+        describe('브라우저가 이미 확정 항목에 있고 그 도착을 아직 처리하지 않은 사이의 beforeunload는 아무것도 하지 않는다', () => {
+          // 한 칸 뒤로를 막은 뒤 주소창에 폼 주소를 입력하면 순번 없는 새 항목이 확정 항목 자리에 쌓인다(붙일 순번 1 = 확정 순번).
+          // 그 도착 이벤트를 처리하기 전에 beforeunload가 오는 순서를 주소만 바꾸고(pushState) 이벤트를 늦게 보내 만든다.
+          // 이 순서가 실제 브라우저에서 생기는지는 미검증이다(방어 동작을 고정한다)
+          async function typeFormAddressThenUnload(): Promise<void> {
+            await run(() => {
+              window.history.pushState(null, '', NEW_HASH)
+              window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+            })
+            // 순번을 여기서 쓰지 않는다(도착을 처리할 때 확정 항목의 표시와 함께 붙인다)
+            expect(window.history.state).toBeNull()
+            expect(lastRoute()).toEqual({ name: 'new' })
+            await run(() => window.dispatchEvent(new PopStateEvent('popstate', { state: null })))
+          }
+
+          it('막지 않는 동안(나가기로 미뤄진 proceed): 그 도착이 되돌리기를 끝내고 미룬 나가기가 막은 항목(목록)으로 간다', async () => {
+            await mount()
+            await run(() => router.openNewSong())
+            const { proceeds, setBlocking } = installBlocker()
+            const go = spyGo(true)
+            window.history.back()
+            await settle()
+            setBlocking(false)
+            await run(() => proceeds[0]())
+            await settle()
+            expect(lastRoute()).toEqual({ name: 'new' })
+
+            await typeFormAddressThenUnload()
+            expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+            await run(() => window.dispatchEvent(new HashChangeEvent('hashchange')))
+            await settle()
+            expect(go.mock.calls).toEqual([[1], [-1]])
+            expect(lastRoute()).toEqual({ name: 'list' })
+            expect(snapshot()).toMatchObject({ hash: LIST_HASH, state: { idx: 0 } })
+          })
+
+          it('막는 동안: 다시 묻지 않고, 그 도착이 되돌리기를 끝내 폼과 열린 확인이 그대로다. 나가기는 막은 항목(목록)으로 간다', async () => {
+            await mount()
+            await run(() => router.openNewSong())
+            const { proceeds, setBlocking } = installBlocker()
+            const go = spyGo(true)
+            window.history.back()
+            await settle()
+            expect(proceeds).toHaveLength(1)
+
+            await typeFormAddressThenUnload()
+            await run(() => window.dispatchEvent(new HashChangeEvent('hashchange')))
+            await settle()
+            expect(proceeds).toHaveLength(1)
+            expect(lastRoute()).toEqual({ name: 'new' })
+            expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+
+            setBlocking(false)
+            await run(() => proceeds[0]())
+            await settle()
+            expect(go.mock.calls).toEqual([[1], [-1]])
+            expect(lastRoute()).toEqual({ name: 'list' })
+          })
+        })
+      })
+
+      describe("확인 창이 열린 동안 같은 주소 다시 열기가 있었으면 '나가기'(proceed)는 go()로 가지 않고 앱의 '취소'처럼 폼을 떠난다", () => {
+        // 확인 창을 둔 채 주소창에서 지금 주소로 Enter를 누르면 같은 주소의 state 없는 새 항목이 쌓이거나(앞으로 항목은 지워진다)
+        // 현재 항목의 state만 지워진다(점검표 10절 R3-3). 둘은 기록 길이로도 가릴 수 없다. 11차 비판 검토 전에는 그 뒤
+        // '나가기'가 막은 거리만큼 go()해서, 새 항목 쪽이면 원래 폼 항목(확정 항목과 해시·순번이 같다)에 닿아 아무 일도 하지
+        // 않거나 기록 끝을 넘어 아무 데도 가지 않았다. 폼은 이탈 확인이 꺼진 채 남아 그 뒤 입력이 묻지 않고 사라졌다(C1-1).
+        // 아래 setBlocking(false)는 '나가기'가 proceed 전에 부르는 disarm을 흉내 낸다
+
+        it('뷰어에서 연 수정 폼: 뒤로를 막은 뒤 같은 주소를 새 항목으로 다시 열고 나가기 → go 없이 곡 a 뷰어로 간다(앱 뒤로가 닿은 원래 폼 항목을 뷰어 주소로 바꾼다). 그 곡 수정 → 뒤로는 다시 묻는다', async () => {
+          await mount()
+          await openEditFromList()
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(false)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+
+          await reopenAsNewEntry()
+          expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 2, fromViewer: true } })
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(go.mock.calls).toEqual([[1]])
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'a' })
+          expect(window.location.hash).toBe(songHash('a'))
+          expect(window.history.state).toEqual({ idx: 2 })
+
+          await run(() => router.openEditFromViewer('a'))
+          setBlocking(true)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(2)
+          expect(lastRoute()).toEqual({ name: 'edit', songId: 'a' })
+          expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 3, fromViewer: true } })
+        })
+
+        it('목록에서 연 신규 폼: 앞으로(곡 a)를 막은 뒤 같은 주소를 새 항목으로 다시 열고(앞으로 항목이 지워짐) 나가기 → 기록 끝을 넘는 go 없이 목록으로 간다', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          setBlocking(false)
+          await openAddress(songHash('a'))
+          window.history.back()
+          await settle()
+          setBlocking(true)
+          const go = spyGo(false)
+          window.history.forward()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+          expect(snapshot()).toMatchObject({ hash: NEW_HASH, state: { idx: 1, fromList: true } })
+
+          await reopenAsNewEntry()
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(go.mock.calls).toEqual([[-1]])
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(window.location.hash).toBe(LIST_HASH)
+          expect(window.history.state).toEqual({ idx: 1 })
+        })
+
+        it('대조: 수정 폼에서 뒤로를 막은 뒤 같은 주소를 제자리에서 다시 열고(state만 지워짐) 나가기 → 막은 항목과 같은 곡 a 뷰어(순번 1)로 간다', async () => {
+          await mount()
+          await openEditFromList()
+          const { proceeds, setBlocking } = installBlocker()
+          window.history.back()
+          await settle()
+          await reopenInPlace()
+          expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 2, fromViewer: true } })
+
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'a' })
+          expect(window.history.state).toEqual({ idx: 1, fromList: true })
+        })
+
+        it('대가: 신규 폼에서 앞으로(곡 a)를 막은 뒤 같은 주소를 제자리에서 다시 열고 나가기 → 막은 항목(곡 a)이 아니라 목록으로 간다(새 항목이 쌓인 경우와 가릴 수 없다)', async () => {
+          await mount()
+          await run(() => router.openNewSong())
+          const { proceeds, setBlocking } = installBlocker()
+          setBlocking(false)
+          await openAddress(songHash('a'))
+          window.history.back()
+          await settle()
+          setBlocking(true)
+          window.history.forward()
+          await settle()
+          await reopenInPlace()
+
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(lastRoute()).toEqual({ name: 'list' })
+          expect(window.history.state).toEqual({ idx: 0 })
+        })
+
+        it('확인 창이 열린 동안 같은 해시·순번의 다른 항목(전에 다시 열어 쌓인 중복)으로 옮긴 뒤 나가기 → go()가 원래 폼 항목에 닿아도 폼을 떠나 곡 a 뷰어로 간다', async () => {
+          await mount()
+          await openEditFromList()
+          await reopenAsNewEntry()
+          // 중복 항목(뒤쪽)에서 원래 폼 항목(앞쪽)으로 뒤로: 확정 항목과 해시·순번이 같아 아무 일도 하지 않는다(R3-3)
+          window.history.back()
+          await settle()
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(false)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+          window.history.forward()
+          await settle()
+          // 앞으로 옮긴 곳(중복 항목)도 확정 항목과 해시·순번이 같아 다시 묻지 않는다
+          expect(proceeds).toHaveLength(1)
+          expect(lastRoute()).toEqual({ name: 'edit', songId: 'a' })
+
+          setBlocking(false)
+          await run(() => proceeds[0]())
+          await settle()
+          expect(go.mock.calls).toEqual([[1], [-1]])
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'a' })
+          expect(window.history.state).toEqual({ idx: 1, fromList: true })
+        })
+      })
+
+      describe('닿지 않은 proceed의 목적지는 확정 항목이 바뀌면 지운다', () => {
+        // '나가기'의 go()가 끝내 닿지 않으면(확인 창이 열린 동안 같은 주소 다시 열기로 기록이 바뀐 경우 등) 11차 비판 검토
+        // 전에는 그 목적지가 남아, 나중에 연 다른 폼에서 그 항목으로 옮길 때 묻지 않고 받아들여 새 입력이 사라졌다(C1-5).
+        // jsdom에서는 proceed의 go를 삼켜 닿지 않은 상태를 만든다
+
+        it('주소로 연 수정 폼: 뒤로를 막고 나가기의 go가 닿지 않은 뒤 취소로 뷰어에 가고, 곡 수정 → 기록 목록으로 목록(남은 목적지) 고르기 → 다시 묻고 폼으로 돌아온다', async () => {
+          await mount()
+          await openAddress(editHash('a'))
+          expect(window.history.state).toEqual({ idx: 1 })
+          const { proceeds, setBlocking } = installBlocker()
+          const go = spyGo(false)
+          window.history.back()
+          await settle()
+          expect(proceeds).toHaveLength(1)
+
+          setBlocking(false)
+          go.mockImplementationOnce(() => {})
+          await run(() => proceeds[0]())
+          await settle()
+          // 나가기의 go(-1)이 닿지 않아 폼이 남았다
+          expect(lastRoute()).toEqual({ name: 'edit', songId: 'a' })
+
+          await run(() => router.leaveForm({ name: 'edit', songId: 'a' }))
+          expect(lastRoute()).toEqual({ name: 'song', songId: 'a' })
+          expect(window.history.state).toEqual({ idx: 1 })
+          await run(() => router.openEditFromViewer('a'))
+          setBlocking(true)
+          window.history.go(-2)
+          await settle()
+          expect(go.mock.calls).toEqual([[1], [-1], [-2], [2]])
+          expect(proceeds).toHaveLength(2)
+          expect(lastRoute()).toEqual({ name: 'edit', songId: 'a' })
+          expect(snapshot()).toMatchObject({ hash: editHash('a'), state: { idx: 2, fromViewer: true } })
+        })
       })
     })
   })

@@ -170,14 +170,57 @@
  *        폼 없음). 단계마다 곡 키 쓰기 0회. '나가기'가 닿는 목록 항목이 A·B 중 어느 쪽인지는 판정하지 않고 CDP 위치·순번만 적는다.
  *        되돌리기가 닿은 A 도착을 B 도착의 짝 이벤트로 버리는 앱(10차 라우터 보강 F36 전)은 대화상자는 열려도 주소가 목록 '#/'(A)에
  *        남고(a 주소 = 화면 X), 머무르기 뒤 뒤로가기에 묻지 않으며, '나가기'를 골라도 폼이 남는다(c X. 대조 실행은 아래 소요 문장).
- *        사례마다 단계(전제·a·b·c)별 OK 줄 수를 기대 표 P11_STAGE_OKS와 견주어, 실패·미검증 줄 없이 끝났는데 다르면 통과로 보지 않고
- *        미검증으로 남긴다(9차 검증 V3-N8). 소요(10차 보강 F37 실측, 2026-12-12 UTC 03:51~03:55. 실행끼리 겹치지 않게 차례로
- *        돌렸고 같은 기계의 다른 작업은 부하 평균으로만 적는다): fc7970f에 10차 수정(라우터 F32·시험과 주석 F33)과 10차 라우터
- *        보강(F36)을 얹은 앱 --only=P11 3회 17.9~18.4초(모두 통과), F36 없이 F32·F33만 얹은 앱 1회 38.0초(이 사례의 a 주소 = 화면·
- *        b·c 줄 X), fc7970f 앱 1회 54.8초(이 사례는 앞 앱과 같은 줄이 X, 바쁜 두 번 뒤로 세 사례·같은 순번 중복은 a X·뒤 단계
- *        미검증). 옛 앱은 끝내 맞지 않는 조건 대기가 최대 5초씩 걸린다. 부하 평균(실행 시작·끝에 읽은 /proc/loadavg의 1분 값)은
- *        차례로 0.14~0.54, 0.20~0.39, 0.25~0.39. 이 사례를 넣기 전(10차 F34 실측)은 F32·F33을 얹은 앱 6회 16.5~16.7초, fc7970f 앱
- *        2회 33.8·33.8초, 8c1b5c6 앱 2회 52.9·53.0초였다(부하 차례로 0.00~0.50, 0.02~0.42, 0.25~0.42)
+ *        멈춤 뒤 앱 이동·중복 기록 위 앱 뒤로(11차, 10차 검증 V2-N1·N2·N3·V5-10-N1·N2·V6-10-N1·V3-10-N1·N2. 줄 이름은 아래 사례마다):
+ *        멈춤 사례 넷은 주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/') × 4로 순번 0~8의 긴 기록을 쌓은 끝에서 폼을 열어 초안을
+ *        쓰고, 페이지 안 반복이 주 스레드를 붙잡은 동안(뒤로 횟수 × P11_HOLD_GAP_MS + P11_HOLD_TAIL_MS) P11_HOLD_GAP_MS마다 기록 목록의
+ *        다음 앞 항목으로 이동을 보내(뒤로 버튼 7·8번과 같은 목적지) 라우터를 멈추게 한다. 전제: 뒤로가 모두 반복이 끝나기 전에 요청됨,
+ *        라우터가 확인 창을 연 채 가라앉음(프레임마다 읽은 주소·순번·대화상자·폼·CDP 위치·계측 차례가 두 번 잇달아 같고, 브라우저가
+ *        옮겨 갔으나 페이지에 닿지 않은 이동도, 앱이 부른 history.go·back 뒤 오지 않은 popstate도 없음), 멈춘 칸이 폼 항목이 아님(아니면
+ *        미검증). 멈춘 칸의 위치는 판정하지 않고, 뒤 단계의 기대 주소·순번·CDP 위치를 실제 멈춘 칸에서 센다. a는 넷 모두 확인 창 한
+ *        번(showModal 1회)·초안·beforeunload 리스너 그대로·곡 키 쓰기 0회다.
+ *        · '[기록 이동] 멈춤 뒤 저장 사슬 — 신규 폼: ' 뒤로 8번(실행에서는 폼 두 칸 앞 곡 뷰어 칸에서 멈춤) → b '머무르기'(초안
+ *          그대로, 주소·순번·CDP 위치는 멈춘 칸) → '저장' → 새 곡 뷰어(주소 = 화면, 바뀐 칸의 history.state.idx = 그 칸의 원래 순번,
+ *          CDP 위치·항목 ID = 멈춘 칸, 폼 항목은 기록에 남음, 쓰기 1회) → c '곡 수정' → 입력 → 기록 목록의 2칸 앞 항목(멈춘 칸이 폼 두
+ *          칸 앞이면 목록 칸) 고름 → 원래 수정 폼 항목에서 물음 → '머무르기'(초안·주소·history.state·CDP 위치 그대로) → 다시 고름 →
+ *          다시 물음 → '나가기' → 고른 항목 도착(화면·순번·CDP 위치, 쓰기 0회) → d 앞으로 → 새 곡 뷰어 → 앞으로 → 그 곡 수정 폼(저장된
+ *          값) → 입력 → 뒤로 → 다시 물음.
+ *        · '[기록 이동] 멈춤 중 취소 — 신규 폼: '·'… — 뷰어에서 연 수정 폼: ' 뒤로 7번(실행에서는 폼 한 칸 앞에서 멈춤) → b '머무르기'
+ *          → c 폼의 '취소' → 멈춘 칸에서 확인 창(showModal 누적 2회, 초안 그대로) → '나가기' → 사양 목적지(신규는 목록 '#/', 수정은 그
+ *          곡 뷰어)의 화면·주소, 순번·CDP 위치는 멈춘 칸 그대로, 앱의 history.back 0회, 쓰기 0회.
+ *        · '[기록 이동] 멈춤 뒤 같은 항목 복귀 나가기 — 신규 폼: ' 긴 기록 → '곡 추가'(D) → 같은 탭 주소 '#/new'(F, 순번이 D와 같음)에서
+ *          초안 → 뒤로 8번 → 멈춤(D·F가 아닌 칸) → b 기록 목록에서 F 고름 → 확인 창이 열린 채 F로 돌아옴 → '나가기' → 폼을 떠나 목록
+ *          '#/'(순번·CDP 위치는 D, 앱의 history.back 1회) → c 목록에서 '곡 추가' → 입력 → 뒤로 → 다시 물음.
+ *        · '[기록 이동] 중복 기록 취소 나가기 — 신규 폼: '(멈춤 없음) 목록 '#/' → '곡 추가'(D) → 같은 탭 주소 '#/new'(F)에서 초안 →
+ *          a 폼의 '취소' → 확인 창(F 그대로) → '나가기' → 목록 '#/'(순번·CDP 위치는 D, 앱의 history.back 1회) → b 목록에서 '곡 추가'
+ *          → 입력 → 뒤로 → 다시 물음.
+ *        803a1a3(10차) 앱은 다섯 사례 모두 X다: 저장이 멈춘 칸에 폼의 순번과 fromList를 써서 b 순번 X, 2칸 앞 고르기의 되돌리기
+ *        history.go가 기록 끝을 넘어 원래 항목으로 돌아오지 않고 '나가기'도 반응하지 않으며 남은 폼에 이어 쓴 글이 뒤로가기에 묻지
+ *        않고 사라짐(c X), 멈춤 중 취소가 멈춘 칸 기준 history.back이라 신규는 곡 뷰어·수정은 목록에 닿음(c X), 중복 기록 위 앱의
+ *        history.back이 폼과 해시·순번이 같은 D에 닿아 무시되어 폼이 확인 없이 남음(나가기 X·이어 쓴 글 유실 X). fc7970f·8c1b5c6
+ *        앱은 멈추지 않고 바쁜 동안의 뒤로를 받아들여 폼을 잃는다(멈춤 사례 넷은 a X·뒤 단계 미검증, 중복 기록 취소 나가기는 803a1a3과
+ *        같은 줄 X). 대조 실행은 아래 소요 문장.
+ *        실제 앱 작업 변형(10차 검증 V6-10-N1: 큰 가사 붙여넣기의 긴 작업 동안 뒤로 여러 번)은 P11에 넣지 않았다. 까닭은 시간이다:
+ *        이 스크립트 밖 도구(fix11/F39의 v6/gap.cjs 복사본: CPU를 6배 느리게 한 채 가사 1000줄을 CDP Input.insertText로 넣는 긴 작업
+ *        동안 120ms 간격으로 뒤로 8번 → 멈춤 → 머무르기 → 저장 → 곡 수정 → 2칸 앞 고르기 → 나가기 → 폼이 남으면 입력 → 뒤로)로 잰 11차
+ *        F40 실측(2026-12-12 UTC 16:15~16:16, 차례로 1회씩, 1분 부하 평균 0.66~0.73)에서 도구 1회(브라우저 띄우기 포함)가 803a1a3에
+ *        11차 라우터 수정(F39·F39b)을 얹은 앱 17.9초(넣는 긴 작업 8.5초, 나가기 → 고른 목록 항목 도착), 803a1a3 앱 18.4초(긴 작업
+ *        8.1초)였다. P11에 넣으면 사례 하나가 이 도구 1회만큼 걸릴 것으로 보아 넣지 않았다. 같은 사슬은 위 멈춤 뒤 저장 사슬이 계산
+ *        바쁨으로 다시 만들고(멈춘 칸도 같은 폼 두 칸 앞), 803a1a3에서 실패하는 모양(2칸 앞 고르기 뒤 앱의 history.go [4], '나가기'
+ *        무반응, 남은 폼에 이어 쓴 글이 뒤로가기에 묻지 않고 사라짐)도 이 변형의 실측과 같다. 실제 작업 변형의 11차 라우터 수정 앱
+ *        결과는 라우터 수정 담당의 Chromium 실측에도 있다(F39 2회·F39b 1회 유실 없음: fix11/F39/results/chains-summary.md,
+ *        fix11/F39b/results/f39chains/chains-summary.md).
+ *        사례마다 단계(전제·a·b·c·d)별 OK 줄 수를 기대 표 P11_STAGE_OKS와 견주어, 실패·미검증 줄 없이 끝났는데 다르면 통과로 보지 않고
+ *        미검증으로 남긴다(9차 검증 V3-N8). 소요(11차 F40 실측, 2026-12-12 UTC 16:21~16:28. 실행끼리 겹치지 않게 차례로
+ *        돌렸고 같은 기계의 다른 작업은 부하 평균으로만 적는다): 803a1a3에 11차 라우터 수정(F39·F39b)을 얹은 앱 --only=P11 3회
+ *        35.4~35.5초(모두 통과, OK 96줄), 803a1a3 앱 1회 64.7초(OK 84·X 10·미검증 3줄, X·미검증은 모두 새 다섯 사례), fc7970f 앱
+ *        1회 75.9초(OK 47·X 15·미검증 9줄, 그중 새 다섯 사례 X 6·미검증 5줄), 8c1b5c6 앱 1회 95.6초(OK 39·X 21·미검증 11줄, 새
+ *        다섯 사례는 fc7970f와 같은 줄). 옛 앱은 끝내 맞지 않는 조건 대기가 최대 5초씩 걸린다. 부하 평균(실행 시작·끝에 읽은
+ *        /proc/loadavg의 1분 값)은 차례로 0.10~0.81, 0.86~1.02, 0.77~1.02, 0.59~0.77. 새 다섯 사례를 넣기 전(10차 보강 F37 실측,
+ *        03:51~03:55)은 fc7970f에 10차 수정(라우터 F32·시험과 주석 F33)과 10차 라우터 보강(F36)을 얹은 앱 --only=P11 3회
+ *        17.9~18.4초(모두 통과), F36 없이 F32·F33만 얹은 앱 1회 38.0초(같은 순번 목록 중복의 a 주소 = 화면·b·c 줄 X), fc7970f 앱
+ *        1회 54.8초(같은 순번 목록 중복은 앞 앱과 같은 줄이 X, 바쁜 두 번 뒤로 세 사례·같은 순번 중복은 a X·뒤 단계 미검증)였다
+ *        (부하 차례로 0.14~0.54, 0.20~0.39, 0.25~0.39). 같은 순번 목록 중복을 넣기 전(10차 F34 실측)은 F32·F33을 얹은 앱 6회
+ *        16.5~16.7초, fc7970f 앱 2회 33.8·33.8초, 8c1b5c6 앱 2회 52.9·53.0초였다(부하 차례로 0.00~0.50, 0.02~0.42, 0.25~0.42)
  *   N    모든 단계: 외부 요청 0건, 콘솔 에러 0건(의도한 쓰기·읽기 실패와 손상 주입 구간은 따로 표시), 잡히지 않은 예외 0건,
  *        앱이 띄우는 alert·confirm 0건
  *   R    실기기·설치본(Android Chrome·iOS Safari 홈 화면): 이 환경에서 확인할 수 없어 미검증으로 남긴다
@@ -206,9 +249,10 @@
  *   Playwright의 연속 Enter는 화면이 바뀐 뒤 들어가 저장 중 재제출 가드(savingRef)를 직접 시험하지 못하므로, 그 가드는 단위 시험과
  *   수정 폼 저장 더블클릭이 맡는다.
  * - 시작 상태가 전제인 점검(P04 내린 채 검색·내린 채 즐겨찾기만 보기, P03 커서 줄 사례, P06 '곡 추가' 따라가기, P10 검수 순서,
- *   P11 바쁜 두 번 뒤로·같은 순번 중복·같은 순번 목록 중복)은 전제(입력 전에 결과 수 문구가 고정 검색창 밑에 숨어 있음,
- *   제출 직전 커서 줄이 헤더에 가려짐, 창 크기 변경·끌기로 겹침이 바뀜, B 저장 뒤 A의 가사 칸이 폼을 연 시점 가사, 두 뒤로 이동이
- *   주 스레드가 바쁜 동안 요청되어 한 칸 앞 → 두 칸 앞 차례로 도착, 기록에 같은 순번 항목이 겹침 등)를 함께 확인해, 전제 없이
+ *   P11 바쁜 두 번 뒤로·같은 순번 중복·같은 순번 목록 중복·멈춤 사례 넷·중복 기록 취소 나가기)은 전제(입력 전에 결과 수 문구가
+ *   고정 검색창 밑에 숨어 있음, 제출 직전 커서 줄이 헤더에 가려짐, 창 크기 변경·끌기로 겹침이 바뀜, B 저장 뒤 A의 가사 칸이 폼을 연
+ *   시점 가사, 두 뒤로 이동이 주 스레드가 바쁜 동안 요청되어 한 칸 앞 → 두 칸 앞 차례로 도착, 뒤로 7~8번이 모두 주 스레드가 바쁜
+ *   동안 요청되고 라우터가 폼 항목이 아닌 칸에서 확인 창을 연 채 멈춤, 기록에 같은 순번 항목이 겹침 등)를 함께 확인해, 전제 없이
  *   결과만 맞으면 통과가 아니라 미검증으로 남긴다(결과가 틀리면 그대로 실패). P03 확대 사례가 마우스 휠로 보이는
  *   영역을 옮겨 만드는 시작 상태(z1 탭·z3·z7·z8)도 같다: 휠 뒤 움직임을 조건 대기하다 시간 안에 움직이지 않으면 그 사실을 출력 줄에
  *   남기고, 판정은 옮긴 자리를 다시 재는 전제 검사가 정한다(Z4-NF8).
@@ -217,15 +261,17 @@
  *   최대 LIST_WAIT_MS). 시간 안에 되지 않으면 실패로 세고 그때 읽은 실제 상태를 남긴다. 스크롤 위치는 연속 프레임에서 scrollY가
  *   멈출 때까지 기다린 뒤 읽는다. 남은 고정 대기는 판정 기준이 아니다: 측정 매개변수(Enter 250ms 간격, 별 재탭·'안내 닫기' 탭
  *   600ms 간격. P11 바쁜 두 번 뒤로의 P11_BUSY_MS 600ms·P11_BACK_GAP_MS 100ms는 Node 쪽 기다림이 아니라 페이지 안 반복이 주
- *   스레드를 붙잡는 길이와, 그 반복이 둘째 뒤로를 보내라고 신호하는 시각이다), 조건이 참이 된 뒤 렌더 직후 효과(포커스 이동 등)를
- *   위한 150ms, 일어나지 않아야 할 일을 지켜보는 관찰 창(두 번째
+ *   스레드를 붙잡는 길이와, 그 반복이 둘째 뒤로를 보내라고 신호하는 시각이다. P11 멈춤 사례의 P11_HOLD_GAP_MS 150ms·
+ *   P11_HOLD_TAIL_MS 400ms와 뒤로 횟수 P11_HOLD_BACKS_SAVE·P11_HOLD_BACKS_CANCEL·P11_HOLD_BACKS_DUP(8·7·8번)도 같은
+ *   종류로, 반복이 다음 뒤로를 보내라고 신호하는 간격과 반복 길이(횟수 × 150 + 400ms)를 정한다), 조건이 참이 된 뒤 렌더 직후
+ *   효과(포커스 이동 등)를 위한 150ms, 일어나지 않아야 할 일을 지켜보는 관찰 창(두 번째
  *   제출 300ms, P09 수정 저장 뒤 추가 쓰기 150ms)이다. P03 1-4~1-6은 연속 프레임에서 scrollY와 보이는 영역(visualViewport) 위치·
  *   배율이 멈출 때까지 기다린 뒤 잰다. 예외로 P04 뷰어 가사 scrollTop 설정 뒤 150ms, P08 320x568 배치·390x400 저장 버튼 단계의
  *   스크롤 뒤 200ms는 이전부터 있던 고정 대기로, 아직 조건 대기로 바꾸지 않았다.
  *
  * 전제 조건: scripts/verify-e2e.mjs·verify-sw-update.mjs와 같다. Node 20 이상, 프로젝트 의존성 설치(npm ci), 전역 Playwright와
- * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 3분 44초 걸린다(P11
- * 같은 순번 목록 중복까지 넣은 F37 실측, 이 단락 끝). P10·P11을 넣기 전에는 약 3분~3분 20초였다(P03 1-6 g1까지 넣은 이 환경 실측
+ * 미리 설치된 Chromium(이 스크립트는 `playwright install`을 실행하지 않는다). 외부 네트워크는 필요 없다. 전체 약 4분 9초 걸린다(P11
+ * 11차 사례 다섯까지 넣은 F40 실측, 이 단락 끝). P10·P11을 넣기 전에는 약 3분~3분 20초였다(P03 1-6 g1까지 넣은 이 환경 실측
  * 3분 5초~3분 23초, 그중 P03 90~99초. 3분 5초는 기계가 새로 뜬 뒤 다른 검증 없이 돈 실행이다). 같은 기계에서 다른 검증이 함께
  * 돌면 늘어 3분 34초~3분 42초, P03 101~114초였다(부하 평균 10~21에서 잰 실행이 3분 38초·3분 42초). P02 붙여넣기 사례(7차)가
  * P02에 더한 시간은 실행 사이 흔들림 안이라 따로 가르지 못했다(8차 재집계: 이 사례를 넣기 전 스크립트(5·6차, N 요청 2277건)의
@@ -242,13 +288,20 @@
  * 부하 평균은 실행 시작·끝에 읽은 /proc/loadavg의 1분 값): --only=P11 3회의 P11 17.9~18.4초(부하 0.14~0.54), --only=P10
  * 1회의 P10 18.8초(부하 0.35~0.50), 전체 실행 1회 3분 44초(결과 JSON의 시작~끝 223.7초, 그중 P03 91.3초·P10 18.6초·P11
  * 18.2초, N 요청 2661건, 부하 0.16·0.83).
+ * 11차 실측(F40, P11 멈춤 뒤 앱 이동·중복 기록 위 앱 뒤로 다섯 사례를 넣은 뒤. 2026-12-12 UTC 16:21~16:32에 실행끼리 겹치지
+ * 않게 차례로 돌렸고, 부하 평균은 실행 시작·끝에 읽은 /proc/loadavg의 1분 값): --only=P11 3회의 P11 35.4~35.5초(부하
+ * 0.10~0.81), --only=P10 1회의 P10 18.7초(부하 0.81~0.86), 전체 실행 1회 4분 9초(결과 JSON의 시작~끝 248.9초, 그중 P03
+ * 96.1초·P10 18.5초·P11 35.1초, N 요청 2741건, 부하 0.59·1.41).
  * - 브라우저 뒤로가기는 page.goBack()(CDP 히스토리 이동 = 브라우저 주도 이동)으로, 주소 직접 입력은 page.goto()로 대신한다.
  *   P11만은 같은 탭에서 주소 열기를 CDP Page.navigate(transitionType 'typed')로, 기록 목록에서 항목 고르기를
  *   Page.getNavigationHistory로 찾은 항목 ID의 Page.navigateToHistoryEntry로 한다(같은 문서 안 해시 이동이라 기록 항목이 쌓인다.
  *   뒤로 버튼을 길게 눌러 여는 기록 목록 메뉴 자체는 누르지 않고 이 CDP 호출로 대신한다). 바쁜 두 번 뒤로도 주 스레드가 바쁜 동안
  *   지금 항목의 한 칸 앞·두 칸 앞 항목 ID로 Page.navigateToHistoryEntry를 차례로 보낸다(브라우저는 아직 도착하지 않은 첫 이동 항목을
- *   기준으로 다음 뒤로를 정하므로 뒤로 버튼 두 번과 목적지가 같다. 10차 탐침에서 CDP 현재 위치로 확인). 같은 순번 중복·같은 순번 목록
- *   중복의 같은 주소 다시 열기도 Page.navigate(transitionType 'typed')다.
+ *   기준으로 다음 뒤로를 정하므로 뒤로 버튼 두 번과 목적지가 같다. 10차 탐침에서 CDP 현재 위치로 확인). 멈춤 사례의 바쁜 동안 뒤로
+ *   7~8번도 같은 방법으로 지금 항목의 1~8칸 앞 항목 ID를 차례로 보낸다(뒤로 버튼 7~8번과 목적지가 같다고 보는 근거는 두 번 뒤로와
+ *   같고, 7~8번에서 버튼과 따로 견주지는 않았다). 같은 순번 중복·같은 순번 목록 중복·중복 기록 취소 나가기·멈춤 뒤 같은 항목 복귀
+ *   나가기의 같은 주소 다시 열기와 멈춤 사례 긴 기록의 같은 탭 주소 '#/' 열기도 Page.navigate(transitionType 'typed')다. 멈춤 뒤 저장
+ *   사슬의 앞으로는 page.goForward()다.
  *   실제 휴대폰의 시스템 뒤로가기·스와이프 제스처, 화면 키보드는 이 환경에서 재현하지 못한다(390x400 뷰포트는 근사).
  * - 끝나면(실패·Ctrl+C 포함) 브라우저·서버를 닫고 임시 디렉터리(빌드)를 지운다. 스크린샷 디렉터리는 남긴다.
  * - 중단(SIGINT·SIGTERM·SIGHUP): 브라우저·서버를 닫은 뒤 진행 중이던 단계와 남은 항목을 '중단(신호)으로 미검증'으로 기록하고,
@@ -679,7 +732,7 @@ defineCheck('P07', '손상 잠금: 깨진 JSON·공백 제목·공백 가사 →
 defineCheck('P08', '이동·접근성: 검색·필터 유지 왕복, 직접 연 주소 취소·복귀, 없는 ID, 320x568 배치, 컨트롤 경계 대비 3:1(검색창·즐겨찾기만 보기 꺼짐·켜짐·폼 입력칸·가사 칸), 키보드만으로 카드·별·수정·삭제·목록 복귀, 낮은 화면(390x400) 저장 버튼, 글자 2배·확대 200% 뷰어 헤더(한 줄 조건·제목 폭·가로 넘침), 뷰어 실패 안내가 헤더를 가리지 않음, 곡 수정 Enter 연타 쓰기 0회, 빗나간 탭 뒤 고쳐 누름')
 defineCheck('P09', '오프라인 회귀: 온라인 준비 → 오프라인·서버 종료 → 실제 UI로 신규·수정·별·검색·삭제와 단계별 새로고침')
 defineCheck('P10', '다른 탭 동시 수정: 실제 탭 두 개(같은 저장소)로 검수 순서(전제: B 저장 뒤 A 가사 칸이 연 시점 가사. B 가사 → A 제목만 저장: 두 변경 보존·안내 없음·A 쓰기 1회·B 새로고침), 같은 칸(가사·제목) 충돌 → 먼저 저장한 값 유지·쓰기 0회·충돌 안내 전문·초안·이탈 확인 유지·다시 저장도 거절, 선택 칸 지움 양방향, CRLF 가사 원문, 즐겨찾기·createdAt 유지, 같은 값 양쪽 저장, 다른 탭 삭제 → not-found')
-defineCheck('P11', '같은 주소 기록 항목 이동: 신규 폼·같은 곡 수정 폼의 기록 항목 둘에서 기록 목록으로 앞 항목 고르기(CDP) → 머무르기(초안·주소·history.state·기록 위치 그대로, 쓰기 0회)·나가기(고른 항목 도착, 목적지 값으로 새 폼: 신규 빈 값·수정은 그때 저장된 곡), 도착한 폼에 입력 뒤 뒤로가기에 다시 물음, 회귀: 일반 뒤로가기·저장 직후 뷰어 복귀·신규 저장 뒤 뒤로, 바쁜 두 번 뒤로(신규 같은 주소·수정 같은 곡·뷰어→수정 다른 주소: 원래 폼 항목에서 한 번 물음·머무르기·나가기 → 두 칸 앞, 같은 주소는 새 폼에서 다시 물음), 같은 순번 중복(원래 항목에서 물음·머무르기), 같은 순번 목록 중복(뒤쪽 목록 항목 고름: 원래 폼 항목에서 물음·주소 = 화면·머무르기·뒤로가기에 다시 물음·나가기 → 목록), 사례별 단계 OK 개수')
+defineCheck('P11', '같은 주소 기록 항목 이동: 신규 폼·같은 곡 수정 폼의 기록 항목 둘에서 기록 목록으로 앞 항목 고르기(CDP) → 머무르기(초안·주소·history.state·기록 위치 그대로, 쓰기 0회)·나가기(고른 항목 도착, 목적지 값으로 새 폼: 신규 빈 값·수정은 그때 저장된 곡), 도착한 폼에 입력 뒤 뒤로가기에 다시 물음, 회귀: 일반 뒤로가기·저장 직후 뷰어 복귀·신규 저장 뒤 뒤로, 바쁜 두 번 뒤로(신규 같은 주소·수정 같은 곡·뷰어→수정 다른 주소: 원래 폼 항목에서 한 번 물음·머무르기·나가기 → 두 칸 앞, 같은 주소는 새 폼에서 다시 물음), 같은 순번 중복(원래 항목에서 물음·머무르기), 같은 순번 목록 중복(뒤쪽 목록 항목 고름: 원래 폼 항목에서 물음·주소 = 화면·머무르기·뒤로가기에 다시 물음·나가기 → 목록), 멈춤 뒤 저장 사슬(바쁜 동안 뒤로 8번 → 멈춤 → 머무르기 → 저장: 새 곡 뷰어 주소 = 화면·바뀐 칸 순번 = 그 칸 원래 순번 → 곡 수정 → 2칸 앞 고름: 원래 항목에서 물음·머무르기·나가기 → 고른 항목 → 앞으로 → 수정 폼 입력 → 뒤로에 물음), 멈춤 중 취소(뒤로 7번 → 멈춤 → 취소 → 나가기: 신규는 목록·뷰어에서 연 수정은 그 곡 뷰어, 주소 = 화면, history.back 0회), 중복 기록 취소 나가기(같은 주소 다시 열기 중복 기록에서 취소 → 나가기 → 목록, 이어 곡 추가 폼 뒤로에 물음), 멈춤 뒤 같은 항목 복귀 나가기(중복 기록에서 멈춤 → 폼과 해시·순번이 같은 항목으로 복귀 → 나가기 → 목록, 이어 곡 추가 폼 뒤로에 물음), 사례별 단계 OK 개수')
 defineCheck('N', '모든 단계: 외부 요청 0건, 콘솔 에러 0건(주입 구간 제외)·잡히지 않은 예외 0건, 앱이 띄운 alert·confirm 0건')
 defineCheck('R', '실기기·홈 화면 설치본(Android Chrome·iOS Safari): 저장 직후 앱 전환·재실행·강제 종료')
 defineCheck('C', '정리: 서버 포트 닫힘·브라우저 종료·임시 디렉터리 삭제')
@@ -8816,18 +8869,24 @@ async function p11RegressNewSave(id, origin) {
 const P11_BUSY_MS = 600
 const P11_BACK_GAP_MS = 100
 /**
- * 바쁜 두 번 뒤로 사례의 계측(그 사례의 컨텍스트에만 더한다). window의 캡처 단계 popstate 기록기(그때 주소·history.state.idx·시각)와
- * History.prototype.go 호출 기록(인자·시각). 문서 시작 때 앱보다 먼저 달리므로 도착은 앱이 처리하기 전에 기록된다. popstate 기록은
- * 전제(두 이동이 차례로 도착)에, history.go 기록은 출력 정보(앱이 되돌리려고 부른 이동)에만 쓴다
+ * 바쁜 두 번 뒤로 사례의 계측(그 사례의 컨텍스트에만 더한다. 같은 순번 중복·멈춤 사례도 쓴다). window의 캡처 단계 popstate
+ * 기록기(그때 주소·history.state.idx·시각)와 History.prototype.go·back 호출 기록(go는 인자, 둘 다 시각). 문서 시작 때 앱보다 먼저
+ * 달리므로 도착은 앱이 처리하기 전에 기록된다. 기록마다 문서 안 차례 번호(seq: popstate·go·back 공통으로 1씩 늘어남)를 붙인다.
+ * popstate 기록은 전제(두 이동이 차례로 도착)에, history.go 기록은 출력 정보(앱이 되돌리려고 부른 이동)에 쓴다. 11차 멈춤 사례는
+ * 차례 번호를 가라앉기 조건 대기(p11WaitSettled: 앱의 마지막 go·back 뒤에 popstate가 왔는지)에, back 기록은 앱이 부른 history.back
+ * 횟수 판정(멈춤 중 취소는 0회, 중복 기록 위 나가기는 1회)에 쓴다. Playwright page.goBack·goForward는 CDP 이동이라 back 기록에
+ * 들지 않는다
  */
 const P11_RACE_INIT = `(() => {
-  const t = { pops: [], goCalls: [] };
+  const t = { pops: [], goCalls: [], backCalls: [], seq: 0 };
   window.addEventListener('popstate', () => {
-    t.pops.push({ hash: location.hash, idx: history.state && typeof history.state.idx === 'number' ? history.state.idx : null, at: Date.now() });
+    t.pops.push({ hash: location.hash, idx: history.state && typeof history.state.idx === 'number' ? history.state.idx : null, at: Date.now(), seq: ++t.seq });
   }, true);
   const go = History.prototype.go;
-  History.prototype.go = function (delta) { t.goCalls.push({ delta, at: Date.now() }); return go.call(this, delta); };
-  t.reset = () => { t.pops.length = 0; t.goCalls.length = 0; };
+  History.prototype.go = function (delta) { t.goCalls.push({ delta, at: Date.now(), seq: ++t.seq }); return go.call(this, delta); };
+  const back = History.prototype.back;
+  History.prototype.back = function () { t.backCalls.push({ at: Date.now(), seq: ++t.seq }); return back.call(this); };
+  t.reset = () => { t.pops.length = 0; t.goCalls.length = 0; t.backCalls.length = 0; };
   Object.defineProperty(window, '__p11race', { value: t });
 })();`
 /** 바쁜 반복이 부르는 페이지 신호('start' 반복 시작, 'gap' 반복 시작 P11_BACK_GAP_MS 뒤)를 받는 쪽. Node는 시간을 세지 않고 신호만 기다린다 */
@@ -9564,6 +9623,1066 @@ async function p11ListDuplicateCase(id, origin) {
   }
 }
 
+// ── P11 멈춤 뒤 앱 이동·중복 기록 위 앱 뒤로(11차, 10차 검증 V2-N1·N2·N3·V5-10-N1·N2·V6-10-N1·N2·V3-10-N1·N2) ──
+//
+// 폼에 초안이 있는 동안 주 스레드가 바쁘고 그사이 뒤로를 여러 번(7~8번) 누르면, 되돌리기가 도착을 다 따라잡지 못해 라우터가
+// 멈춘다(확인 창을 연 채 기록을 더 움직이지 않고, 주소는 멈춘 칸에 둔다. 10차 F32). 803a1a3은 멈춤 중 앱 이동(저장·취소·나가기)이
+// 멈춘 칸에 폼의 순번과 표시를 써서 그 칸의 순번이 위치와 어긋났다. 그 뒤 기록 2칸 이상 이동에서 되돌리는 history.go가 기록 끝을
+// 넘어 '나가기'가 반응하지 않았고, 이탈 확인은 이미 꺼져 이어 쓴 초안이 다음 뒤로에 묻지 않고 사라졌다(V5-10-N1·V6-10-N1). 멈춤 중
+// 취소는 멈춘 칸 기준 history.back이라 목적지가 틀렸다(V5-10-N2). 같은 주소 다시 열기로 쌓인 중복 기록에서는 앱이 부른 history.back이
+// 폼과 해시·순번이 같은 항목에 닿아 무시되어, 폼이 이탈 확인 없이 남았다(V2-N3·V3-10-N2는 세 옛 빌드 공통, 멈춤 뒤 그 항목으로
+// 돌아와 나가기는 V2-N2·V3-10-N1). 아래 다섯 사례가 이 경로를 이 스크립트 안에서 다시 만든다. 바쁨은 바쁜 두 번 뒤로와 같은 페이지
+// 안 계산 반복으로 만든다(실제 앱 작업 변형을 넣지 않은 까닭은 머리말 P11).
+
+/**
+ * 측정 매개변수(상황을 만드는 값이며 판정 기준이 아니다. 판정은 조건 대기만 쓴다).
+ * - P11_HOLD_GAP_MS: 페이지 안 반복이 다음 뒤로를 보내라고 신호하는 간격(페이지 시계. 첫 신호는 반복 시작 때).
+ * - P11_HOLD_TAIL_MS: 반복 길이 = 뒤로 횟수 × P11_HOLD_GAP_MS + P11_HOLD_TAIL_MS(8번 1600ms·7번 1450ms. 간격 150ms와 이 식은 10차
+ *   검증 V2 도구 verify12/V2/tools/busyk.cjs와 같다. V5 도구는 간격 150ms·반복 1600ms로 뒤로 7번이었다). 마지막 신호 뒤에도 반복이
+ *   550ms 남아, 뒤로가 모두 바쁜 동안 요청된다(사례마다 전제로 확인한다).
+ * - P11_HOLD_BACKS_SAVE: 멈춤 뒤 저장 사슬의 뒤로 횟수. 8번이면 폼 두 칸 앞(곡 뷰어 칸)에서 멈춰, 저장 → '곡 수정' 뒤 기록 2칸
+ *   앞이 목록 칸이 된다(10차 검증 V6-10-N1의 모양).
+ * - P11_HOLD_BACKS_CANCEL: 멈춤 중 취소의 뒤로 횟수. 7번이면 폼 한 칸 앞에서 멈춘다(신규 폼은 목록 칸, 뷰어에서 연 수정 폼은 그 곡
+ *   뷰어 칸). 그 칸 기준으로 history.back을 부르면 그 앞 칸에 닿아 목적지가 틀린다(V5-10-N2).
+ * - P11_HOLD_BACKS_DUP: 멈춤 뒤 같은 항목 복귀의 뒤로 횟수(V2-N2와 같은 8번). 중복 기록의 뒤쪽 항목에서 보낸다.
+ * 멈춘 칸은 앱의 되돌리기와 도착이 엇갈린 결과라 기대 위치를 판정하지 않고 사례마다 '멈춤이 생겼는지'만 전제로 본다(아니면 미검증).
+ * 뒤 단계의 기대(주소·순번·CDP 위치)는 실제로 멈춘 칸에서 셈한다. 11차 탐침(이 스크립트 밖 도구, 목록·곡 카드·주소 '#/' 넷으로
+ * 쌓은 비슷한 기록, 803a1a3에 11차 라우터 수정을 얹은 빌드, 뒤로 7·8번 × 신규·수정 × 4회): 멈춘 칸은 7번이면 폼 한 칸 앞, 8번이면
+ * 두 칸 앞으로 16회 모두 같았고, 마지막 popstate·앱의 history.go는 반복이 끝난 뒤 9~14ms 안이었다
+ */
+const P11_HOLD_GAP_MS = 150
+const P11_HOLD_TAIL_MS = 400
+const P11_HOLD_BACKS_SAVE = 8
+const P11_HOLD_BACKS_CANCEL = 7
+const P11_HOLD_BACKS_DUP = 8
+
+/** 긴 기록 끝 아홉 항목의 기대 해시(주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/') × 4, 곡은 LEGACY_SONGS[0]·[1]·[0]·[1]) */
+const p11LongHashes = () => ['#/', ...[0, 1, 0, 1].flatMap((i) => [songHash(LEGACY_SONGS[i].id), '#/'])]
+/**
+ * 긴 기록을 쌓는다: 주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/'(CDP Page.navigate typed)) × 4. 바쁜 동안 뒤로 7~8번이 모두
+ * 이 앱의 기록 안 항목에 닿게 하려는 것이다(10차 검증 V2·V5·V6의 기록과 같은 모양). 문서 표지(window.__p11doc = mark)를 남기고
+ * 단계별 history.state.idx를 돌려준다(기대 [0,1,…,8]. 기록 모양 판정은 부르는 쪽의 전제가 한다)
+ */
+async function p11LongHistory(page, cdp, origin, mark) {
+  await page.goto(`${origin}/#/`)
+  await waitList(page)
+  await page.evaluate((m) => {
+    window.__p11doc = m
+  }, mark)
+  const idxs = [(await readScreen(page)).state?.idx]
+  for (const i of [0, 1, 0, 1]) {
+    await openCard(page, LEGACY_SONGS[i].id)
+    idxs.push((await readScreen(page)).state?.idx)
+    idxs.push(await p11TypedOpen(page, cdp, origin, '#/'))
+  }
+  return idxs
+}
+/** 페이지 쪽 기록(navigation API): 현재 항목 위치·항목 수. CDP 기록과의 항목 수 차(새 탭의 about:blank)를 셀 때 쓴다 */
+const p11NavInfo = (page) => page.evaluate(() => ({ index: navigation.currentEntry.index, length: navigation.entries().length }))
+/**
+ * 주 스레드가 바쁜 동안 브라우저 뒤로 count번. 페이지 안 반복(count × P11_HOLD_GAP_MS + P11_HOLD_TAIL_MS)이 P11_HOLD_GAP_MS마다
+ * 'tick<i>' 신호를 내면, Node는 그 신호(또는 반복 끝 가운데 먼저 오는 것)를 받은 뒤 기록 목록의 i+1칸 앞 항목으로
+ * Page.navigateToHistoryEntry를 보낸다(뒤로 버튼을 count번 누른 것과 목적지가 같다. p11BusyDoubleBack과 같은 방법). before는
+ * 이동 전 CDP 기록. 전제(모두 바쁜 동안 보냄)는 부르는 쪽이 돌려받은 값으로 본다
+ */
+async function p11BusyBacks(page, cdp, signals, before, count) {
+  const targets = Array.from({ length: count }, (_, i) => before.entries[before.currentIndex - 1 - i] ?? null)
+  signals.clear()
+  await page.evaluate(() => window.__p11race.reset())
+  const sent = []
+  const busy = page.evaluate(
+    ([gapMs, n, busyMs]) => {
+      const t0 = performance.now()
+      const start = Date.now()
+      let next = 0
+      while (performance.now() - t0 < busyMs) {
+        if (next < n && performance.now() - t0 >= next * gapMs) {
+          window.__p11busySignal(`tick${next}`)
+          next += 1
+        }
+      }
+      return { start, end: Date.now(), next }
+    },
+    [P11_HOLD_GAP_MS, count, count * P11_HOLD_GAP_MS + P11_HOLD_TAIL_MS],
+  )
+  const failed = []
+  for (let i = 0; i < count; i++) {
+    await Promise.race([signals.wait(`tick${i}`), busy])
+    const entry = targets[i]
+    if (!entry) break
+    try {
+      await cdp.send('Page.navigateToHistoryEntry', { entryId: entry.id })
+      sent.push({ id: entry.id, hash: entry.hash, ackAt: Date.now() })
+    } catch (err) {
+      // 브라우저가 이동 요청을 거절하면 상황을 만들지 못한 것이다(전제에서 미검증으로 남긴다)
+      failed.push(errMsg(err))
+      break
+    }
+  }
+  const loop = await busy
+  return { targets, sent, failed, loop }
+}
+/**
+ * 바쁜 동안 뒤로 여러 번 뒤 라우터가 가라앉을 때까지 기다린다(조건 대기). 다음 프레임마다 페이지(주소·순번·대화상자·폼,
+ * navigation.currentEntry.index, 계측의 마지막 popstate와 앱의 마지막 history.go·back의 차례 번호)와 CDP 현재 위치를 읽어, 아래가
+ * 모두 맞고 바로 앞 프레임에 읽은 값과 같으면 가라앉은 것으로 본다.
+ * - CDP 현재 위치 = navigation.currentEntry.index + off(off는 두 기록의 항목 수 차: 새 탭의 about:blank). 브라우저가 옮겨 갔으나
+ *   페이지에 아직 도착하지 않은 이동이 없다.
+ * - 앱이 history.go·back을 부르지 않았거나 마지막 호출 뒤에 popstate가 왔다. 앱이 기다리는 되돌리기 도착이 없다.
+ * - 대화상자가 열렸거나 폼이 없다(묻는 중이거나 떠났다).
+ * 시간 안에 되지 않으면 settled false와 마지막으로 읽은 값을 돌려준다(판정은 부르는 쪽이 한다). 프레임 대기는 p11WaitHistory와
+ * 같다(page.waitForFunction에 남은 시간을 시간 제한으로 준다)
+ */
+async function p11WaitSettled(page, cdp, off, timeout = 5000) {
+  const until = Date.now() + timeout
+  const read = async () => {
+    const p = await page.evaluate(() => {
+      const r = window.__p11race
+      return {
+        hash: location.hash,
+        idx: history.state && typeof history.state.idx === 'number' ? history.state.idx : null,
+        dialog: document.querySelector('dialog[open]') !== null,
+        form: document.querySelector('form') !== null,
+        navIndex: navigation.currentEntry.index,
+        lastCall: Math.max(0, ...r.goCalls.map((g) => g.seq), ...r.backCalls.map((b) => b.seq)),
+        lastPop: Math.max(0, ...r.pops.map((x) => x.seq)),
+      }
+    })
+    return { ...p, cur: (await p11History(cdp)).currentIndex }
+  }
+  const calm = (x) => x.cur === x.navIndex + off && (x.lastCall === 0 || x.lastPop > x.lastCall) && (x.dialog || !x.form)
+  const same = (a, b) => a !== null && JSON.stringify(a) === JSON.stringify(b)
+  let prev = null
+  let x = await read()
+  for (;;) {
+    if (calm(x) && same(prev, x)) return { settled: true, snap: x }
+    const left = until - Date.now()
+    if (left <= 0) return { settled: false, snap: x }
+    const framed = await page
+      .waitForFunction(() => new Promise((resolve) => requestAnimationFrame(() => resolve(true))), undefined, { timeout: left })
+      .then(
+        () => true,
+        () => false,
+      )
+    prev = x
+    x = await read()
+    if (!framed) return { settled: calm(x) && same(prev, x), snap: x }
+  }
+}
+/** 대화상자 없이 주소·순번이 w.hash·w.idx이고 화면이 그 주소의 화면이다(뷰어 주소면 가사 본문, 그 밖은 목록 카드. 폼 없음) */
+const p11ScreenAt = (w) =>
+  document.querySelector('dialog[open]') === null &&
+  document.querySelector('form') === null &&
+  location.hash === w.hash &&
+  history.state?.idx === w.idx &&
+  (w.hash.startsWith('#/song/') ? document.querySelector('main[aria-label="가사"]') !== null : document.querySelector('a[data-song-id]') !== null)
+/** 주소 hash의 화면이 맞다(목록 주소면 목록 머리, 곡 뷰어 주소면 그 곡의 지금 저장된 제목·가사. 폼·대화상자 없음) */
+const p11ScreenOk = (s, hash) => {
+  if (s.form || s.openDialogs !== 0 || s.hash !== hash) return false
+  if (hash.startsWith('#/song/')) {
+    const stored = findSong(s.raw, decodeURIComponent(hash.slice('#/song/'.length)))
+    return stored !== null && s.headerH1 === stored.title.trim() && s.viewer?.text === stored.lyrics
+  }
+  return isListHash(hash) && s.h1s[0] === APP_NAME
+}
+/** 출력용: 계측한 앱의 history 호출(go 인자 목록·back 횟수) */
+const p11CallsNow = (page) => page.evaluate(() => ({ go: window.__p11race.goCalls.map((g) => g.delta), back: window.__p11race.backCalls.length }))
+const p11CallsText = (c) => `앱의 history.go ${fmt(c.go)}·history.back ${c.back}회`
+
+/**
+ * 멈춤 만들기 공통 단계. 바쁜 동안 뒤로 w.count번 → 전제(모두 바쁜 동안 보냄) → 가라앉기 조건 대기 → a 확인 창이 열린 채
+ * 가라앉고 초안·beforeunload 리스너 그대로, 쓰기 0 → 전제(멈춤이 생김: 확인 창·폼이 남았고 브라우저 현재 항목이 폼 항목이 아니며
+ * 기록 항목 수 그대로, w.avoid에 든 CDP 위치도 아님). 멈춘 칸 { index, id, hash, idx }를 돌려준다. 전제가 맞지 않거나 a가 실패하면
+ * 그 줄을 남기고 null을 돌려준다(부르는 쪽은 뒤 단계를 시험하지 않는다). w: { count, dirty, before, off, avoid, avoidText }
+ */
+async function p11MakeHold(id, page, cdp, signals, line, w) {
+  const r = await p11BusyBacks(page, cdp, signals, w.before, w.count)
+  const sentOk =
+    r.targets.every(Boolean) &&
+    r.failed.length === 0 &&
+    r.loop.next === w.count &&
+    r.sent.length === w.count &&
+    r.sent.every((x) => x.ackAt <= r.loop.end)
+  const sentText =
+    `페이지 안 반복 ${r.loop.end - r.loop.start}ms(${w.count}×${P11_HOLD_GAP_MS}+${P11_HOLD_TAIL_MS}) 동안 뒤로 ${r.sent.length}/${w.count}번` +
+    `(Page.navigateToHistoryEntry, CDP ${r.targets.map((t) => (t ? w.before.entries.indexOf(t) : '없음')).join('→')}, 응답 반복 시작 뒤 ` +
+    `${r.sent.map((x) => x.ackAt - r.loop.start).join('·')}ms, 반복 끝 ${r.loop.end - r.loop.start}ms, 신호 ${r.loop.next}/${w.count}` +
+    `${r.failed.length ? `, 거절 ${r.failed.join(' / ')}` : ''})`
+  if (!sentOk) {
+    blocked(id, line(`전제: ${sentText} → 뒤로가 모두 바쁜 동안 요청되지 않아 이 상황을 시험하지 못함(미검증)`))
+    return null
+  }
+  expectThat(id, true, line(`전제: ${sentText}`))
+  const calm = await p11WaitSettled(page, cdp, w.off)
+  const s = await readScreen(page)
+  const h = await p11History(cdp)
+  const calls = await p11CallsNow(page)
+  const pops = await page.evaluate(() => window.__p11race.pops.length)
+  const armed = s.openDialogs === 1 && (await p11Until(page, () => window.__p2.beforeUnload().listeners > 0))
+  const unload = await page.evaluate(() => window.__p2.beforeUnload())
+  const kept = p11SameFields(formValues(s), formValues(w.dirty))
+  expectThat(
+    id,
+    calm.settled &&
+      s.dialog?.role === 'alertdialog' &&
+      sameArray(s.dialog.buttons, [T.stay, T.leave]) &&
+      s.openDialogs === 1 &&
+      s.showModal === 1 &&
+      s.form &&
+      kept &&
+      armed &&
+      songTouches(s).length === 0,
+    line(
+      `a 바쁜 동안 뒤로 ${w.count}번 → ${calm.settled ? '가라앉음' : '5초 안에 가라앉지 않음'}: 확인 창 ${s.openDialogs}개(showModal ${s.showModal}회, ` +
+        `버튼 ${fmt(s.dialog?.buttons ?? null)}), 폼 ${s.form}·초안 그대로=${kept}(칸 ${p11FieldsText(formValues(s))}), beforeunload 리스너 ` +
+        `${unload.listeners}개, 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}(이동 전 ${w.dirty.hash}·${w.dirty.state?.idx}·` +
+        `${p11NavText(w.before)}), popstate ${pops}개·${p11CallsText(calls)}, ${describeWrites(s)}`,
+    ),
+  )
+  if (!(calm.settled && s.openDialogs === 1 && s.form && kept)) {
+    blocked(id, line('전제: 멈춤이 생김 → 확인 창이 열린 채 가라앉지 않았거나 초안이 남지 않아 멈춤을 확인하지 못함(뒤 단계 미검증)'))
+    return null
+  }
+  const held = { index: h.currentIndex, id: p11CurrentId(h), hash: s.hash, idx: s.state?.idx }
+  const atForm = s.hash === w.dirty.hash && s.state?.idx === w.dirty.state?.idx
+  const heldOk =
+    held.index !== w.before.currentIndex &&
+    !w.avoid.includes(held.index) &&
+    !atForm &&
+    h.entries.length === w.before.entries.length &&
+    h.entries[held.index]?.hash === s.hash &&
+    Number.isInteger(held.idx)
+  const heldText =
+    `멈춤이 생김: 확인 창·폼이 남았고 브라우저 현재 항목 ${p11NavText(h)}·주소 ${s.hash}·history.state.idx ${s.state?.idx}` +
+    `(폼 항목 CDP ${w.before.currentIndex}·${w.dirty.hash}·${w.dirty.state?.idx}${w.avoidText ? `, ${w.avoidText}` : ''}), 기록 항목 수 ` +
+    `${w.before.entries.length} → ${h.entries.length}`
+  if (!heldOk) {
+    blocked(id, line(`전제: ${heldText} → 멈추지 않고 원래 항목에서 물었거나 멈춘 칸이 이 사례의 전제와 달라 뒤 단계를 시험하지 못함(미검증)`))
+    return null
+  }
+  expectThat(id, true, line(`전제: ${heldText}`))
+  return held
+}
+
+/** 멈춤 뒤 저장 사슬의 신규 폼 초안 */
+const P11_HOLD_SAVE_DRAFT = { title: '멈춤 뒤 저장 새 곡', lyrics: '멈춤 뒤 저장 가사\n  들여쓴 줄' }
+/**
+ * 멈춤 뒤 저장 사슬(10차 검증 V2-N1·V5-10-N1·V6-10-N1): 긴 기록 → '곡 추가' → 초안 → 바쁜 동안 뒤로 P11_HOLD_BACKS_SAVE번 →
+ * 멈춤(전제) → b 머무르기(주소·순번·CDP 위치는 멈춘 칸 그대로, 순번은 그 칸의 원래 순번) → 저장 → 새 곡 뷰어(주소 = 화면, 바뀐 칸의
+ * 순번 = 그 칸의 원래 순번, CDP 위치·항목 = 멈춘 칸, 폼 항목은 기록에 남음, 쓰기 1회) → c '곡 수정' → 입력 → 기록 목록의 2칸 앞 항목
+ * 고름 → 원래 수정 폼 항목에서 물음 → 머무르기(초안·주소·CDP 위치 그대로) → 다시 고름 → 다시 물음 → 나가기 → 고른 항목 도착 →
+ * d 앞으로 → 새 곡 뷰어 → 앞으로 → 그 곡 수정 폼(저장된 값) → 입력 → 뒤로 → 다시 물음. 803a1a3은 저장이 멈춘 칸에 폼 순번을 써서
+ * b의 순번이 X, 2칸 앞 고르기의 되돌리기 history.go가 기록 끝을 넘어 원래 항목으로 돌아오지 않고(c X) '나가기'가 반응하지 않는다.
+ * 그때는 다시 고르지 않고 나가기 결과와, 남은 폼에 이어 쓴 뒤 뒤로가기 결과(묻는지)를 남긴 뒤 d를 미검증으로 둔다. '앞으로'는
+ * 폼이 나올 때까지 누른다: 나가기로 목록 칸에 온 뒤 앞쪽 기록은 새 곡 뷰어 칸·그 곡 수정 폼 칸 차례다
+ */
+async function p11HoldSaveCase(id, origin) {
+  const line = (text) => `[기록 이동] 멈춤 뒤 저장 사슬 — 신규 폼: ${text}`
+  const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW })
+  try {
+    await context.addInitScript(P11_RACE_INIT)
+    const page = await context.newPage()
+    const signals = p11Signals()
+    await page.exposeBinding('__p11busySignal', (_source, name) => signals.record(name))
+    const cdp = await context.newCDPSession(page)
+    const idxs = await p11LongHistory(page, cdp, origin, 'P11-held-save')
+    await openNewFromList(page)
+    idxs.push((await readScreen(page)).state?.idx)
+    await fillForm(page, P11_HOLD_SAVE_DRAFT)
+    const armed = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    const sameDoc = await page.evaluate(() => window.__p11doc === 'P11-held-save')
+    await resetCounters(page)
+    const dirty = await readScreen(page)
+    const before = await p11History(cdp)
+    const nav = await p11NavInfo(page)
+    const off = before.currentIndex - nav.index
+    const wantHashes = [...p11LongHashes(), '#/new']
+    const tail = before.entries.slice(-wantHashes.length)
+    const typedOk = p11SameFields(formValues(dirty), { ...P11_EMPTY_FIELDS, ...P11_HOLD_SAVE_DRAFT })
+    const wantIdxs = wantHashes.map((_, i) => i)
+    const premiseText = line(
+      "전제: 주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/'(CDP Page.navigate typed)) × 4 → '곡 추가' → 초안: 기록 끝 " +
+        `${tail.length}항목 ${tail.map((e) => `'${e.hash}'`).join(' ')}(기대 ${wantHashes.map((x) => `'${x}'`).join(' ')}), 단계별 history.state.idx ` +
+        `${fmt(idxs)}(기대 ${fmt(wantIdxs)}), 지금 ${p11NavText(before)}, CDP·navigation API 항목 수 차 ${off}·${before.entries.length - nav.length}, ` +
+        `칸 값 = 입력값 ${typedOk}, beforeunload 리스너 ${armed ? '생김' : '5초 안에 생기지 않음'}, 같은 문서 ${sameDoc}`,
+    )
+    if (
+      !(
+        sameDoc &&
+        armed &&
+        typedOk &&
+        tail.length === wantHashes.length &&
+        tail.every((e, i) => e.hash === wantHashes[i]) &&
+        sameArray(idxs, wantIdxs) &&
+        before.currentIndex === before.entries.length - 1 &&
+        off >= 0 &&
+        before.entries.length - nav.length === off &&
+        dirty.hash === '#/new'
+      )
+    ) {
+      blocked(id, `${premiseText} → 긴 기록 끝의 신규 폼 초안을 만들지 못해 시험하지 못함(미검증)`)
+      return
+    }
+    expectThat(id, true, premiseText)
+    // 이 기록의 CDP 위치 → 원래 순번(위 전제에서 위치와 순번이 한 칸씩 함께 늘어남을 확인했다)
+    const idxAt = (index) => index - (before.currentIndex - dirty.state.idx)
+    const firstIndex = before.currentIndex - (wantHashes.length - 1)
+    const held = await p11MakeHold(id, page, cdp, signals, line, {
+      count: P11_HOLD_BACKS_SAVE,
+      dirty,
+      before,
+      off,
+      avoid: Array.from({ length: firstIndex + 1 }, (_, i) => i),
+      avoidText: `멈춘 칸 바로 앞도 이 앱의 항목이어야 함(CDP ${firstIndex + 1} 이상)`,
+    })
+    await shot(page, 'P11-9-held-save-dialog.png')
+    if (!held) return
+    const heldOrig = idxAt(held.index)
+
+    // b. 머무르기 → 초안 그대로, 주소·순번·CDP 위치는 멈춘 칸(순번은 그 칸의 원래 순번). 이어서 저장 → 새 곡 뷰어
+    await dialogButton(page, T.stay).click()
+    await waitNoDialog(page)
+    let s = await readScreen(page)
+    let h = await p11History(cdp)
+    const keptB = p11SameFields(formValues(s), formValues(dirty))
+    expectThat(
+      id,
+      keptB &&
+        s.form &&
+        s.openDialogs === 0 &&
+        s.hash === held.hash &&
+        s.state?.idx === held.idx &&
+        held.idx === heldOrig &&
+        h.currentIndex === held.index &&
+        p11CurrentId(h) === held.id &&
+        h.entries.length === before.entries.length &&
+        songTouches(s).length === 0,
+      line(
+        `b 머무르기 → 초안 그대로=${keptB}, 폼 ${s.form}, 대화상자 ${s.openDialogs}개, 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}` +
+          `(멈춘 칸 ${held.hash}·CDP ${held.index}·ID ${held.id}, 그 칸의 원래 순번 ${heldOrig}), ${describeWrites(s)}`,
+      ),
+    )
+    await button(page, T.save).click()
+    const savedOk = await p11Until(
+      page,
+      () =>
+        location.hash.startsWith('#/song/') &&
+        document.querySelector('main[aria-label="가사"]') !== null &&
+        document.querySelector('form') === null &&
+        document.querySelector('dialog[open]') === null,
+    )
+    s = await readScreen(page)
+    h = savedOk ? await p11WaitHistory(page, cdp, (x) => x.entries[x.currentIndex]?.hash === s.hash) : await p11History(cdp)
+    const added = idsOf(s.raw).filter((songId) => !idsOf(dirty.raw).includes(songId))
+    const newId = added.length === 1 ? added[0] : null
+    const saved = newId === null ? null : findSong(s.raw, newId)
+    const formKept = h.entries.some((e) => e.id === p11CurrentId(before))
+    expectThat(
+      id,
+      savedOk &&
+        newId !== null &&
+        saved?.title === P11_HOLD_SAVE_DRAFT.title &&
+        p11ScreenOk(s, songHash(newId)) &&
+        s.state?.idx === heldOrig &&
+        h.currentIndex === held.index &&
+        p11CurrentId(h) === held.id &&
+        h.entries.length === before.entries.length &&
+        formKept &&
+        okSets(s).length === 1 &&
+        songSets(s).length === 1,
+      line(
+        `b 저장 → ${savedOk ? '새 곡 뷰어' : '5초 안에 뷰어에 닿지 않음'}(새 곡 ${added.length}개): 주소 = 화면 ${newId !== null && p11ScreenOk(s, songHash(newId))}` +
+          `(주소 ${s.hash}, 제목 "${s.headerH1}"), 바뀐 칸의 history.state ${fmt(s.state)}(순번은 그 칸의 원래 순번 ${heldOrig}이어야 함), ` +
+          `${p11NavText(h)}(멈춘 칸 CDP ${held.index}·ID ${held.id}), 항목 수 ${before.entries.length} → ${h.entries.length}, 폼 항목(ID ${p11CurrentId(before)}) ` +
+          `기록에 남음=${formKept}, ${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, 'P11-10-held-save-viewer.png')
+    if (!(savedOk && newId !== null && p11ScreenOk(s, songHash(newId)))) {
+      blocked(id, line('c·d 곡 수정 → 2칸 앞 고르기 → 앞으로: 저장 뒤 새 곡 뷰어에 닿지 않아 시험하지 못함(미검증)'))
+      return
+    }
+
+    // c. '곡 수정' → 입력 → 기록 목록의 2칸 앞 항목 고름 → 원래 수정 폼 항목에서 물음 → 머무르기 → 다시 고름 → 나가기 → 고른 항목
+    await openEditFromViewer(page)
+    await fillForm(page, { title: `${P11_HOLD_SAVE_DRAFT.title} (수정 초안)` })
+    const armedC = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    await resetCounters(page)
+    await page.evaluate(() => window.__p11race.reset())
+    const editDirty = await readScreen(page)
+    const hEdit = await p11History(cdp)
+    const editIndex = hEdit.currentIndex
+    const chosenIndex = editIndex - 2
+    const chosen = hEdit.entries[chosenIndex]
+    const chosenIdx = idxAt(chosenIndex)
+    const askedArg = { name: T.leaveConfirm, hash: editDirty.hash, idx: editDirty.state?.idx }
+    const chosenText = `기록 목록의 2칸 앞 '${chosen.hash}'(CDP ${chosenIndex}·ID ${chosen.id}, 원래 순번 ${chosenIdx})`
+    await cdp.send('Page.navigateToHistoryEntry', { entryId: chosen.id })
+    const askedC = await p11Until(page, p11AskedAt, askedArg)
+    // 원래 항목으로 돌아오지 않았어도 확인 창은 열렸을 수 있어(되돌리기가 기록 끝을 넘은 앱) 대화상자만 따로 조건 대기한다
+    const openC = askedC || (await p11Until(page, p11DialogOpen, T.leaveConfirm))
+    s = await readScreen(page)
+    h = askedC ? await p11WaitHistoryIndex(page, cdp, editIndex) : await p11History(cdp)
+    let calls = await p11CallsNow(page)
+    const keptC = p11SameFields(formValues(s), formValues(editDirty))
+    expectThat(
+      id,
+      armedC &&
+        askedC &&
+        editIndex === held.index + 1 &&
+        s.dialog?.role === 'alertdialog' &&
+        sameArray(s.dialog.buttons, [T.stay, T.leave]) &&
+        s.openDialogs === 1 &&
+        s.showModal === 1 &&
+        s.form &&
+        keptC &&
+        h.currentIndex === editIndex &&
+        p11CurrentId(h) === p11CurrentId(hEdit) &&
+        songTouches(s).length === 0,
+      line(
+        `c '곡 수정'(${editDirty.hash}·history.state.idx ${editDirty.state?.idx}·CDP ${editIndex}, 기대 CDP ${held.index + 1}) → 입력 → ${chosenText} 고름 → ` +
+          `${askedC ? '원래 수정 폼 항목에서 물음' : openC ? '확인 창은 열렸으나 5초 안에 원래 항목으로 돌아오지 않음' : '5초 안에 묻지 않음'}` +
+          `(대화상자 ${s.openDialogs}개, showModal ${s.showModal}회), 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}, 초안 그대로=${keptC}, ` +
+          `${p11CallsText(calls)}, beforeunload 리스너 ${armedC ? '있었음' : '5초 안에 없음'}, ${describeWrites(s)}`,
+      ),
+    )
+    if (!askedC) {
+      if (openC) {
+        // 다시 고르지 않는다: 브라우저가 이미 고른 항목에 있어 같은 항목 고르기는 이동이 되지 않는다. 나가기 결과와 그 뒤 유실 여부를 남긴다
+        await dialogButton(page, T.leave).click()
+        const arrivedF = await p11Until(page, p11ScreenAt, { hash: chosen.hash, idx: chosenIdx })
+        s = await readScreen(page)
+        h = await p11History(cdp)
+        calls = await p11CallsNow(page)
+        expectThat(
+          id,
+          arrivedF && p11ScreenOk(s, chosen.hash),
+          line(
+            `c 나가기 → 고른 항목 화면: ${arrivedF ? '도착' : '5초 안에 닿지 않음'}, 화면 ${s.form ? `폼 그대로(초안 그대로=${p11SameFields(formValues(s), formValues(editDirty))})` : describeScreen(s)}, ` +
+              `주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}, ${p11CallsText(calls)}`,
+          ),
+        )
+        if (s.form) await p11LateBack(id, page, line, 'c 남은 폼에 이어 쓴 뒤 뒤로(page.goBack) → 물어야 함', P11_HOLD_SAVE_DRAFT.title)
+      }
+      blocked(id, line('d 앞으로 → 폼 → 입력 → 뒤로: 앞 단계에서 원래 수정 폼 항목으로 돌아와 묻지 않아 시험하지 못함(미검증)'))
+      return
+    }
+    await dialogButton(page, T.stay).click()
+    await waitNoDialog(page)
+    s = await readScreen(page)
+    h = await p11WaitHistoryIndex(page, cdp, editIndex)
+    const keptStay = p11SameFields(formValues(s), formValues(editDirty))
+    expectThat(
+      id,
+      keptStay &&
+        s.form &&
+        s.openDialogs === 0 &&
+        s.hash === editDirty.hash &&
+        fmt(s.state) === fmt(editDirty.state) &&
+        h.currentIndex === editIndex &&
+        p11CurrentId(h) === p11CurrentId(hEdit) &&
+        h.entries.length === hEdit.entries.length &&
+        songTouches(s).length === 0,
+      line(
+        `c 머무르기 → 초안 그대로=${keptStay}, 주소 ${s.hash}·history.state ${fmt(s.state)}(고르기 전 ${fmt(editDirty.state)}), ${p11NavText(h)}` +
+          `(고르기 전 ${p11NavText(hEdit)}), 대화상자 ${s.openDialogs}개, ${describeWrites(s)}`,
+      ),
+    )
+    await page.evaluate(() => window.__p11race.reset())
+    await cdp.send('Page.navigateToHistoryEntry', { entryId: chosen.id })
+    const askedAgain = await p11Until(page, p11AskedAt, askedArg)
+    const sAsk = await readScreen(page)
+    if (askedAgain) await dialogButton(page, T.leave).click()
+    const arrived = askedAgain && (await p11Until(page, p11ScreenAt, { hash: chosen.hash, idx: chosenIdx }))
+    h = arrived ? await p11WaitHistoryIndex(page, cdp, chosenIndex) : await p11History(cdp)
+    s = await readScreen(page)
+    calls = await p11CallsNow(page)
+    expectThat(
+      id,
+      askedAgain &&
+        sAsk.showModal === 2 &&
+        arrived &&
+        p11ScreenOk(s, chosen.hash) &&
+        s.state?.idx === chosenIdx &&
+        h.currentIndex === chosenIndex &&
+        p11CurrentId(h) === chosen.id &&
+        h.entries.length === hEdit.entries.length &&
+        s.raw === editDirty.raw &&
+        songTouches(s).length === 0,
+      line(
+        `c 같은 항목을 다시 고름 → ${askedAgain ? '다시 물음' : '5초 안에 원래 항목에서 묻지 않음'}(showModal 누적 ${sAsk.showModal}회) → 나가기 → ` +
+          `${arrived ? '도착' : '5초 안에 닿지 않음'}: ${describeScreen(s)}·history.state.idx ${s.state?.idx}(기대 '${chosen.hash}' ${chosenIdx}), ${p11NavText(h)}` +
+          `(기대 CDP ${chosenIndex}·ID ${chosen.id}), ${p11CallsText(calls)}, 저장 원문 그대로=${s.raw === editDirty.raw}, ${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, 'P11-11-held-save-leave.png')
+    if (!arrived) {
+      blocked(id, line('d 앞으로 → 폼 → 입력 → 뒤로: 나가기로 고른 항목에 닿지 않아 시험하지 못함(미검증)'))
+      return
+    }
+
+    // d. 앞으로 → 새 곡 뷰어 → 앞으로 → 그 곡 수정 폼(저장된 값) → 입력 → 뒤로 → 다시 물음
+    const forward = () => page.goForward({ waitUntil: 'commit', timeout: 5000 }).catch(() => null)
+    await forward()
+    const atViewer = await p11Until(page, p11ScreenAt, { hash: songHash(newId), idx: heldOrig })
+    const sView = await readScreen(page)
+    const hView = atViewer ? await p11WaitHistoryIndex(page, cdp, held.index) : await p11History(cdp)
+    await forward()
+    const atEdit = await p11Until(
+      page,
+      (w) => document.querySelector('dialog[open]') === null && document.querySelector('form') !== null && location.hash === w.hash && history.state?.idx === w.idx,
+      { hash: editDirty.hash, idx: editDirty.state?.idx },
+    )
+    const stored = findSong(sView.raw, newId)
+    const want = stored ? p11SongFields(stored) : null
+    const fresh = atEdit && want !== null && (await p11Until(page, p11FieldsAre, { labels: LABELS, want }))
+    s = await readScreen(page)
+    h = atEdit ? await p11WaitHistoryIndex(page, cdp, editIndex) : await p11History(cdp)
+    expectThat(
+      id,
+      atViewer &&
+        p11ScreenOk(sView, songHash(newId)) &&
+        hView.currentIndex === held.index &&
+        atEdit &&
+        fresh &&
+        s.form &&
+        s.headerH1 === T.editHeading &&
+        p11SameFields(formValues(s), want) &&
+        h.currentIndex === editIndex &&
+        p11CurrentId(h) === p11CurrentId(hEdit) &&
+        s.openDialogs === 0 &&
+        songTouches(s).length === 0,
+      line(
+        `d 앞으로(page.goForward) → ${atViewer ? '새 곡 뷰어' : '5초 안에 새 곡 뷰어에 닿지 않음'}(${describeScreen(sView)}·history.state.idx ${sView.state?.idx}·` +
+          `${p11NavText(hView)}, 기대 CDP ${held.index}) → 앞으로 → ${atEdit ? '그 곡 수정 폼' : '5초 안에 수정 폼에 닿지 않음'}(주소 ${s.hash}·history.state.idx ` +
+          `${s.state?.idx}·${p11NavText(h)}, 기대 CDP ${editIndex}), 칸 = 저장된 곡 값 ${fresh ? '같음' : '5초 안에 같아지지 않음'}(칸 ${p11FieldsText(formValues(s))}), ` +
+          `대화상자 ${s.openDialogs}개, ${describeWrites(s)}`,
+      ),
+    )
+    if (!(atEdit && s.form)) {
+      blocked(id, line('d 입력 → 뒤로 → 다시 물음: 앞으로 가서 수정 폼에 닿지 않아 시험하지 못함(미검증)'))
+      return
+    }
+    await fillForm(page, { title: `${P11_HOLD_SAVE_DRAFT.title} (앞으로 온 폼 초안)` })
+    const armedD = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    const typed = await readScreen(page)
+    const hTyped = await p11History(cdp)
+    const shownBefore = typed.showModal
+    await browserBack(page)
+    const askedD = await p11Until(page, p11AskedAt, { name: T.leaveConfirm, hash: typed.hash, idx: typed.state?.idx })
+    s = await readScreen(page)
+    h = askedD ? await p11WaitHistoryIndex(page, cdp, hTyped.currentIndex) : await p11History(cdp)
+    const keptD = p11SameFields(formValues(s), formValues(typed))
+    expectThat(
+      id,
+      armedD &&
+        askedD &&
+        s.openDialogs === 1 &&
+        s.showModal === shownBefore + 1 &&
+        s.form &&
+        keptD &&
+        h.currentIndex === hTyped.currentIndex &&
+        p11CurrentId(h) === p11CurrentId(hTyped) &&
+        songTouches(s).length === 0,
+      line(
+        `d 입력 → beforeunload 리스너 ${armedD ? '생김' : '5초 안에 생기지 않음'} → 뒤로(page.goBack) → ${askedD ? '다시 물음' : '5초 안에 원래 항목에서 묻지 않음'}` +
+          `(대화상자 ${s.openDialogs}개, showModal 누적 ${s.showModal}회), 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}` +
+          `(뒤로 전 ${typed.hash}·${typed.state?.idx}·${p11NavText(hTyped)}), 입력한 초안 그대로=${keptD}, ${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, 'P11-12-held-save-forward-back.png')
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+/**
+ * 멈춤 중 취소(10차 검증 V5-10-N2·V3-10-N4): mode 'new'(긴 기록 → '곡 추가'), 'edit'(긴 기록 → 곡 target 카드 → '곡 수정', 뷰어에서
+ * 연 수정 폼) 각각 초안 → 바쁜 동안 뒤로 P11_HOLD_BACKS_CANCEL번 → 멈춤(전제) → b 머무르기(주소·CDP 위치는 멈춘 칸) → c 폼의 '취소'
+ * → 확인 창(초안·주소 그대로) → 나가기 → 사양 목적지(신규는 목록, 수정은 그 곡 뷰어)의 화면·주소, 순번·CDP 위치는 멈춘 칸 그대로,
+ * history.back 호출 0, 쓰기 0. 803a1a3은 멈춘 칸 기준 history.back으로 그 앞 칸에 닿는다(신규는 곡 뷰어, 수정은 목록)
+ */
+async function p11HoldCancelCase(id, origin, mode, target) {
+  const caseName = mode === 'new' ? '신규 폼' : '뷰어에서 연 수정 폼'
+  const line = (text) => `[기록 이동] 멈춤 중 취소 — ${caseName}: ${text}`
+  const draft = mode === 'new' ? { title: '멈춤 중 취소 초안', lyrics: '멈춤 중 취소 가사\n  들여쓴 줄' } : { title: `${target.title} (멈춤 중 취소 초안)` }
+  const dest = mode === 'new' ? '#/' : songHash(target.id)
+  const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW })
+  try {
+    await context.addInitScript(P11_RACE_INIT)
+    const page = await context.newPage()
+    const signals = p11Signals()
+    await page.exposeBinding('__p11busySignal', (_source, name) => signals.record(name))
+    const cdp = await context.newCDPSession(page)
+    const mark = `P11-held-cancel-${mode}`
+    const idxs = await p11LongHistory(page, cdp, origin, mark)
+    if (mode === 'new') {
+      await openNewFromList(page)
+    } else {
+      await openCard(page, target.id)
+      idxs.push((await readScreen(page)).state?.idx)
+      await openEditFromViewer(page)
+    }
+    idxs.push((await readScreen(page)).state?.idx)
+    const opened = await readScreen(page)
+    await fillForm(page, draft)
+    const armed = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    const sameDoc = await page.evaluate((m) => window.__p11doc === m, mark)
+    await resetCounters(page)
+    const dirty = await readScreen(page)
+    const before = await p11History(cdp)
+    const nav = await p11NavInfo(page)
+    const off = before.currentIndex - nav.index
+    const wantHashes = [...p11LongHashes(), ...(mode === 'new' ? ['#/new'] : [songHash(target.id), editHash(target.id)])]
+    const tail = before.entries.slice(-wantHashes.length)
+    const wantIdxs = wantHashes.map((_, i) => i)
+    const typedOk = p11SameFields(formValues(dirty), { ...formValues(opened), ...draft })
+    const premiseText = line(
+      `전제: 주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/'(CDP Page.navigate typed)) × 4 → ${mode === 'new' ? "'곡 추가'" : "곡 카드 → '곡 수정'"} → 초안: ` +
+        `기록 끝 ${tail.length}항목 ${tail.map((e) => `'${e.hash}'`).join(' ')}(기대 ${wantHashes.map((x) => `'${x}'`).join(' ')}), 단계별 history.state.idx ` +
+        `${fmt(idxs)}(기대 ${fmt(wantIdxs)}), 지금 ${p11NavText(before)}, CDP·navigation API 항목 수 차 ${off}·${before.entries.length - nav.length}, ` +
+        `칸 값 = 입력값 ${typedOk}, beforeunload 리스너 ${armed ? '생김' : '5초 안에 생기지 않음'}, 같은 문서 ${sameDoc}`,
+    )
+    if (
+      !(
+        sameDoc &&
+        armed &&
+        typedOk &&
+        tail.length === wantHashes.length &&
+        tail.every((e, i) => e.hash === wantHashes[i]) &&
+        sameArray(idxs, wantIdxs) &&
+        before.currentIndex === before.entries.length - 1 &&
+        off >= 0 &&
+        before.entries.length - nav.length === off
+      )
+    ) {
+      blocked(id, `${premiseText} → 긴 기록 끝의 폼 초안을 만들지 못해 시험하지 못함(미검증)`)
+      return
+    }
+    expectThat(id, true, premiseText)
+    const idxAt = (index) => index - (before.currentIndex - dirty.state.idx)
+    const held = await p11MakeHold(id, page, cdp, signals, line, { count: P11_HOLD_BACKS_CANCEL, dirty, before, off, avoid: [], avoidText: '' })
+    if (!held) {
+      await shot(page, `P11-13-held-cancel-${mode}-dialog.png`)
+      return
+    }
+    const heldOrig = idxAt(held.index)
+
+    // b. 머무르기 → 초안 그대로, 주소·순번·CDP 위치는 멈춘 칸
+    await dialogButton(page, T.stay).click()
+    await waitNoDialog(page)
+    let s = await readScreen(page)
+    let h = await p11History(cdp)
+    const keptB = p11SameFields(formValues(s), formValues(dirty))
+    expectThat(
+      id,
+      keptB &&
+        s.form &&
+        s.openDialogs === 0 &&
+        s.hash === held.hash &&
+        s.state?.idx === held.idx &&
+        held.idx === heldOrig &&
+        h.currentIndex === held.index &&
+        p11CurrentId(h) === held.id &&
+        h.entries.length === before.entries.length &&
+        songTouches(s).length === 0,
+      line(
+        `b 머무르기 → 초안 그대로=${keptB}, 폼 ${s.form}, 대화상자 ${s.openDialogs}개, 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}` +
+          `(멈춘 칸 ${held.hash}·CDP ${held.index}·ID ${held.id}, 그 칸의 원래 순번 ${heldOrig}), ${describeWrites(s)}`,
+      ),
+    )
+
+    // c. 폼의 '취소' → 확인 창(초안·주소 그대로) → 나가기 → 사양 목적지(멈춘 칸을 목적지로, history.back 없음)
+    await page.evaluate(() => window.__p11race.reset())
+    await button(page, T.cancel).click()
+    const askedCancel = await p11Until(page, p11AskedAt, { name: T.leaveConfirm, hash: held.hash, idx: held.idx })
+    s = await readScreen(page)
+    h = await p11History(cdp)
+    const keptC = p11SameFields(formValues(s), formValues(dirty))
+    expectThat(
+      id,
+      askedCancel &&
+        s.dialog?.role === 'alertdialog' &&
+        sameArray(s.dialog.buttons, [T.stay, T.leave]) &&
+        s.openDialogs === 1 &&
+        s.showModal === 2 &&
+        s.form &&
+        keptC &&
+        h.currentIndex === held.index &&
+        p11CurrentId(h) === held.id &&
+        songTouches(s).length === 0,
+      line(
+        `c 폼의 '취소' → ${askedCancel ? '확인 창' : '5초 안에 멈춘 칸에서 묻지 않음'}(대화상자 ${s.openDialogs}개, showModal 누적 ${s.showModal}회, 버튼 ` +
+          `${fmt(s.dialog?.buttons ?? null)}), 초안 그대로=${keptC}, 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}(멈춘 칸 그대로여야 함), ` +
+          `${describeWrites(s)}`,
+      ),
+    )
+    if (!askedCancel) {
+      blocked(id, line('c 나가기 → 목적지: 취소에 확인 창이 열리지 않아 시험하지 못함(미검증)'))
+      return
+    }
+    await dialogButton(page, T.leave).click()
+    const arrived = await p11Until(page, p11ScreenAt, { hash: dest, idx: held.idx })
+    h = arrived
+      ? await p11WaitHistory(page, cdp, (x) => x.currentIndex === held.index && x.entries[x.currentIndex]?.hash === dest)
+      : await p11History(cdp)
+    s = await readScreen(page)
+    const calls = await p11CallsNow(page)
+    expectThat(
+      id,
+      arrived &&
+        leaveDestinationOk(s, mode, target) &&
+        s.hash === dest &&
+        s.state?.idx === held.idx &&
+        h.currentIndex === held.index &&
+        p11CurrentId(h) === held.id &&
+        h.entries[h.currentIndex]?.hash === dest &&
+        h.entries.length === before.entries.length &&
+        calls.back === 0 &&
+        s.raw === dirty.raw &&
+        songTouches(s).length === 0,
+      line(
+        `c 나가기 → ${arrived ? '목적지 도착' : '5초 안에 목적지에 닿지 않음'}: ${describeDestination(s)}·history.state.idx ${s.state?.idx}(기대 ` +
+          `${mode === 'new' ? "목록 '#/'" : `그 곡 뷰어 '${dest}'`}·멈춘 칸의 순번 ${held.idx}), ${p11NavText(h)}(멈춘 칸 CDP ${held.index}·ID ${held.id}), ` +
+          `항목 수 ${before.entries.length} → ${h.entries.length}, ${p11CallsText(calls)}(history.back 0회여야 함), 저장 원문 그대로=${s.raw === dirty.raw}, ` +
+          `${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, `P11-13-held-cancel-${mode}-leave.png`)
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+/** 중복 기록 취소 나가기의 초안 */
+const P11_DUP_CANCEL_DRAFT = { title: '중복 기록 취소 초안', lyrics: '중복 기록 취소 가사\n  들여쓴 줄' }
+/**
+ * 중복 기록 취소 나가기(10차 검증 V2-N3·V3-10-N2. 세 옛 빌드 공통): 목록 '#/' → '곡 추가'(D) → 같은 탭 주소 '#/new'(F. 같은 주소
+ * 다시 열기라 D와 해시·순번이 같은 새 항목) → 초안 → a 폼의 '취소' → 확인 창(초안·주소 F 그대로) → 나가기 → 목록(주소 '#/', 순번은
+ * D의 순번, CDP 위치는 D, 앱의 history.back 1회, 쓰기 0) → b '곡 추가' → 입력 → 뒤로 → 다시 물음. 옛 빌드는 앱이 부른 history.back이
+ * D에 닿아 무시되어 폼이 이탈 확인 없이 남는다(a X). 그때는 남은 폼에 이어 쓴 뒤 뒤로가기 결과(묻는지)를 남기고 b를 미검증으로 둔다
+ */
+async function p11DupCancelCase(id, origin) {
+  const line = (text) => `[기록 이동] 중복 기록 취소 나가기 — 신규 폼: ${text}`
+  const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW })
+  try {
+    await context.addInitScript(P11_RACE_INIT)
+    const page = await context.newPage()
+    const cdp = await context.newCDPSession(page)
+    await page.goto(`${origin}/#/`)
+    await waitList(page)
+    await page.evaluate(() => {
+      window.__p11doc = 'P11-dup-cancel'
+    })
+    const idxs = [(await readScreen(page)).state?.idx]
+    await openNewFromList(page)
+    idxs.push((await readScreen(page)).state?.idx)
+    idxs.push(await p11TypedOpen(page, cdp, origin, '#/new'))
+    const built = await p11History(cdp)
+    const sameDoc = await page.evaluate(() => window.__p11doc === 'P11-dup-cancel')
+    const wantHashes = ['#/', '#/new', '#/new']
+    const tail = built.entries.slice(-wantHashes.length)
+    const [, entryD, entryF] = tail
+    const dIndex = built.entries.length - 2
+    const premiseText = line(
+      "전제: 목록 '#/' → '곡 추가'(D) → 같은 탭 주소 '#/new'(F, CDP Page.navigate typed) → 기록 끝 " +
+        `${tail.length}항목 ${tail.map((e) => `'${e.hash}'(ID ${e.id})`).join(' ')}(기대 ${wantHashes.map((x) => `'${x}'`).join(' ')}), 단계별 history.state.idx ` +
+        `${fmt(idxs)}(기대 [0,1,1]: 같은 주소로 다시 연 F는 D와 같은 순번), 지금 ${p11NavText(built)}, 같은 문서 ${sameDoc}`,
+    )
+    if (
+      !(
+        sameDoc &&
+        tail.length === wantHashes.length &&
+        tail.every((e, i) => e.hash === wantHashes[i]) &&
+        entryD.id !== entryF.id &&
+        built.currentIndex === built.entries.length - 1 &&
+        sameArray(idxs, [0, 1, 1])
+      )
+    ) {
+      blocked(id, `${premiseText} → 해시·순번이 같은 신규 폼 항목 둘을 만들지 못해 시험하지 못함(미검증)`)
+      return
+    }
+    expectThat(id, true, premiseText)
+    await fillForm(page, P11_DUP_CANCEL_DRAFT)
+    const armed = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    await resetCounters(page)
+    await page.evaluate(() => window.__p11race.reset())
+    const dirty = await readScreen(page)
+    const before = await p11History(cdp)
+    const typedOk = p11SameFields(formValues(dirty), { ...P11_EMPTY_FIELDS, ...P11_DUP_CANCEL_DRAFT })
+    const draftText = line(
+      `전제: F의 폼에 초안: 칸 값 = 입력값 ${typedOk}, beforeunload 리스너 ${armed ? '생김' : '5초 안에 생기지 않음'}, 주소 ${dirty.hash}·history.state.idx ` +
+        `${dirty.state?.idx}·${p11NavText(before)}`,
+    )
+    if (!(typedOk && armed && dirty.hash === '#/new' && dirty.state?.idx === 1 && p11CurrentId(before) === entryF.id)) {
+      blocked(id, `${draftText} → 초안을 쓴 F 항목을 만들지 못해 시험하지 못함(미검증)`)
+      return
+    }
+    expectThat(id, true, draftText)
+
+    // a. 폼의 '취소' → 확인 창 → 나가기 → 목록(D 자리)
+    await button(page, T.cancel).click()
+    const askedA = await p11Until(page, p11AskedAt, { name: T.leaveConfirm, hash: dirty.hash, idx: dirty.state.idx })
+    let s = await readScreen(page)
+    let h = await p11History(cdp)
+    const keptA = p11SameFields(formValues(s), formValues(dirty))
+    expectThat(
+      id,
+      askedA &&
+        s.dialog?.role === 'alertdialog' &&
+        sameArray(s.dialog.buttons, [T.stay, T.leave]) &&
+        s.openDialogs === 1 &&
+        s.showModal === 1 &&
+        s.form &&
+        keptA &&
+        h.currentIndex === before.currentIndex &&
+        p11CurrentId(h) === entryF.id &&
+        songTouches(s).length === 0,
+      line(
+        `a 폼의 '취소' → ${askedA ? '확인 창' : '5초 안에 묻지 않음'}(대화상자 ${s.openDialogs}개, showModal ${s.showModal}회), 초안 그대로=${keptA}, 주소 ${s.hash}·` +
+          `history.state.idx ${s.state?.idx}·${p11NavText(h)}(F 그대로여야 함), ${describeWrites(s)}`,
+      ),
+    )
+    if (!askedA) {
+      blocked(id, line('a 나가기 → 목록, b: 취소에 확인 창이 열리지 않아 시험하지 못함(미검증)'))
+      return
+    }
+    await dialogButton(page, T.leave).click()
+    const left = await p11Until(page, p11ScreenAt, { hash: '#/', idx: dirty.state.idx })
+    h = left ? await p11WaitHistory(page, cdp, (x) => x.currentIndex === dIndex && x.entries[x.currentIndex]?.hash === '#/') : await p11History(cdp)
+    s = await readScreen(page)
+    const calls = await p11CallsNow(page)
+    expectThat(
+      id,
+      left &&
+        leaveDestinationOk(s, 'new', null) &&
+        s.hash === '#/' &&
+        s.state?.idx === dirty.state.idx &&
+        h.currentIndex === dIndex &&
+        p11CurrentId(h) === entryD.id &&
+        h.entries.length === before.entries.length &&
+        calls.back === 1 &&
+        s.raw === dirty.raw &&
+        songTouches(s).length === 0,
+      line(
+        `a 나가기 → ${left ? '목록 도착' : '5초 안에 목록에 닿지 않음'}: ${s.form ? `폼 그대로(초안 그대로=${p11SameFields(formValues(s), formValues(dirty))})` : describeDestination(s)}·` +
+          `history.state.idx ${s.state?.idx}(기대 목록 '#/'·D의 순번 ${dirty.state.idx}), ${p11NavText(h)}(기대 D: CDP ${dIndex}·ID ${entryD.id}), ` +
+          `${p11CallsText(calls)}(history.back 1회여야 함), 저장 원문 그대로=${s.raw === dirty.raw}, ${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, 'P11-14-dup-cancel-leave.png')
+    if (!left) {
+      if (s.form) await p11LateBack(id, page, line, 'a 남은 폼에 이어 쓴 뒤 뒤로(page.goBack) → 물어야 함', P11_DUP_CANCEL_DRAFT.title)
+      blocked(id, line("b '곡 추가' → 입력 → 뒤로: 나가기로 목록에 닿지 않아 시험하지 못함(미검증)"))
+      return
+    }
+
+    // b. 목록에서 '곡 추가' → 입력 → 뒤로 → 다시 물음
+    await p11NewDraftBack(id, page, cdp, line, 'b', s.showModal)
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
+/**
+ * 폼이 남은 앱의 유실 확인(실패 갈래의 증거 줄): 남은 폼 제목에 이어 쓴 뒤 뒤로(page.goBack) → 확인 창과 이어 쓴 초안이 남아야 한다.
+ * 묻지 않고 폼이 사라지면 X(이탈 확인이 꺼진 폼에서 쓴 초안이 뒤로 한 번에 사라짐)
+ */
+async function p11LateBack(id, page, line, label, title) {
+  await fillForm(page, { title: `${title} (나가기 뒤 이어 쓴 초안)` })
+  const typed = await readScreen(page)
+  await browserBack(page)
+  const settledLate = await p11Until(
+    page,
+    (w) =>
+      (document.querySelector('dialog[open]') !== null && document.querySelector('form') !== null) ||
+      (document.querySelector('form') === null && location.hash !== w),
+    typed.hash,
+  )
+  const s = await readScreen(page)
+  expectThat(
+    id,
+    settledLate && s.openDialogs === 1 && s.form && p11SameFields(formValues(s), formValues(typed)),
+    line(
+      `${label}: ${s.openDialogs === 1 ? '물음' : `묻지 않음(화면 ${describeScreen(s)}, 이어 쓴 초안 사라짐=${!s.form})`}, ${describeWrites(s)}`,
+    ),
+  )
+}
+
+/**
+ * 목록에서 '곡 추가' → 입력 → 뒤로 → 다시 물음(이탈 확인이 새 폼에서 다시 켜졌는지). stage는 줄 머리의 단계 글자, shownBefore는
+ * 지금까지의 showModal 누적 횟수
+ */
+async function p11NewDraftBack(id, page, cdp, line, stage, shownBefore) {
+  await openNewFromList(page)
+  await fillForm(page, { title: '목록에서 다시 연 새 폼 초안' })
+  const armed = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+  const typed = await readScreen(page)
+  const hTyped = await p11History(cdp)
+  await browserBack(page)
+  const asked = await p11Until(page, p11AskedAt, { name: T.leaveConfirm, hash: typed.hash, idx: typed.state?.idx })
+  const s = await readScreen(page)
+  const h = asked ? await p11WaitHistoryIndex(page, cdp, hTyped.currentIndex) : await p11History(cdp)
+  const kept = p11SameFields(formValues(s), formValues(typed))
+  expectThat(
+    id,
+    armed &&
+      asked &&
+      s.openDialogs === 1 &&
+      s.showModal === shownBefore + 1 &&
+      s.form &&
+      kept &&
+      h.currentIndex === hTyped.currentIndex &&
+      p11CurrentId(h) === p11CurrentId(hTyped) &&
+      songTouches(s).length === 0,
+    line(
+      `${stage} 목록에서 '곡 추가'(${typed.hash}·history.state.idx ${typed.state?.idx}·${p11NavText(hTyped)}) → 입력 → beforeunload 리스너 ` +
+        `${armed ? '생김' : '5초 안에 생기지 않음'} → 뒤로(page.goBack) → ${asked ? '다시 물음' : '5초 안에 원래 항목에서 묻지 않음'}(대화상자 ${s.openDialogs}개, ` +
+        `showModal 누적 ${s.showModal}회), 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}, 입력한 초안 그대로=${kept}, ${describeWrites(s)}`,
+    ),
+  )
+}
+
+/** 멈춤 뒤 같은 항목 복귀의 초안 */
+const P11_HOLD_RETURN_DRAFT = { title: '멈춤 뒤 복귀 초안', lyrics: '멈춤 뒤 복귀 가사\n  들여쓴 줄' }
+/**
+ * 멈춤 뒤 같은 항목 복귀 나가기(10차 검증 V2-N2·V3-10-N1): 긴 기록 → '곡 추가'(D) → 같은 탭 주소 '#/new'(F, D와 해시·순번이 같은
+ * 새 항목) → 초안 → 바쁜 동안 뒤로 P11_HOLD_BACKS_DUP번 → 멈춤(전제: D·F가 아닌 칸) → b 기록 목록에서 F(폼과 해시·순번이 같은 원래
+ * 항목)를 고름 → 확인 창은 그대로, 주소·순번·CDP 위치 F → 나가기 → 목록(주소 '#/', 순번은 D의 순번, CDP 위치는 D, 앱의 history.back
+ * 1회, 쓰기 0) → c '곡 추가' → 입력 → 뒤로 → 다시 물음. 803a1a3은 나가기의 history.back이 D에 닿아 무시되어 폼이 이탈 확인 없이
+ * 남는다(b X). D를 고르는 변형은 803a1a3에서도 폼을 떠나므로(V2-N2) 넣지 않았다
+ */
+async function p11HoldReturnCase(id, origin) {
+  const line = (text) => `[기록 이동] 멈춤 뒤 같은 항목 복귀 나가기 — 신규 폼: ${text}`
+  const context = await openContext(origin, { songsRaw: LEGACY_SONGS_RAW })
+  try {
+    await context.addInitScript(P11_RACE_INIT)
+    const page = await context.newPage()
+    const signals = p11Signals()
+    await page.exposeBinding('__p11busySignal', (_source, name) => signals.record(name))
+    const cdp = await context.newCDPSession(page)
+    const idxs = await p11LongHistory(page, cdp, origin, 'P11-held-return')
+    await openNewFromList(page)
+    idxs.push((await readScreen(page)).state?.idx)
+    idxs.push(await p11TypedOpen(page, cdp, origin, '#/new'))
+    await fillForm(page, P11_HOLD_RETURN_DRAFT)
+    const armed = await p11Until(page, () => window.__p2.beforeUnload().listeners > 0)
+    const sameDoc = await page.evaluate(() => window.__p11doc === 'P11-held-return')
+    await resetCounters(page)
+    const dirty = await readScreen(page)
+    const before = await p11History(cdp)
+    const nav = await p11NavInfo(page)
+    const off = before.currentIndex - nav.index
+    const wantHashes = [...p11LongHashes(), '#/new', '#/new']
+    const tail = before.entries.slice(-wantHashes.length)
+    const wantIdxs = [...p11LongHashes().map((_, i) => i), 9, 9]
+    const fIndex = before.currentIndex
+    const dIndex = fIndex - 1
+    const entryD = before.entries[dIndex]
+    const entryF = before.entries[fIndex]
+    const typedOk = p11SameFields(formValues(dirty), { ...P11_EMPTY_FIELDS, ...P11_HOLD_RETURN_DRAFT })
+    const premiseText = line(
+      "전제: 주소 '#/'로 연 목록 → (곡 카드 → 같은 탭 주소 '#/'(CDP Page.navigate typed)) × 4 → '곡 추가'(D) → 같은 탭 주소 '#/new'(F) → 초안: " +
+        `기록 끝 ${tail.length}항목 ${tail.map((e) => `'${e.hash}'`).join(' ')}(기대 ${wantHashes.map((x) => `'${x}'`).join(' ')}), 단계별 history.state.idx ` +
+        `${fmt(idxs)}(기대 ${fmt(wantIdxs)}: F는 D와 같은 순번), D CDP ${dIndex}·ID ${entryD?.id}, F CDP ${fIndex}·ID ${entryF?.id}, 지금 ${p11NavText(before)}, ` +
+        `CDP·navigation API 항목 수 차 ${off}·${before.entries.length - nav.length}, 칸 값 = 입력값 ${typedOk}, beforeunload 리스너 ` +
+        `${armed ? '생김' : '5초 안에 생기지 않음'}, 같은 문서 ${sameDoc}`,
+    )
+    if (
+      !(
+        sameDoc &&
+        armed &&
+        typedOk &&
+        tail.length === wantHashes.length &&
+        tail.every((e, i) => e.hash === wantHashes[i]) &&
+        sameArray(idxs, wantIdxs) &&
+        before.currentIndex === before.entries.length - 1 &&
+        off >= 0 &&
+        before.entries.length - nav.length === off &&
+        dirty.hash === '#/new' &&
+        dirty.state?.idx === 9
+      )
+    ) {
+      blocked(id, `${premiseText} → 긴 기록 끝의 중복 신규 폼 항목(D·F)과 초안을 만들지 못해 시험하지 못함(미검증)`)
+      return
+    }
+    expectThat(id, true, premiseText)
+    const held = await p11MakeHold(id, page, cdp, signals, line, {
+      count: P11_HOLD_BACKS_DUP,
+      dirty,
+      before,
+      off,
+      avoid: [dIndex, fIndex],
+      avoidText: `D(CDP ${dIndex})·F(CDP ${fIndex})가 아닌 칸이어야 함`,
+    })
+    await shot(page, 'P11-15-held-return-dialog.png')
+    if (!held) return
+
+    // b. 기록 목록에서 F를 고름 → 확인 창 그대로, 주소·순번·CDP 위치 F → 나가기 → 목록(D 자리)
+    await page.evaluate(() => window.__p11race.reset())
+    await cdp.send('Page.navigateToHistoryEntry', { entryId: entryF.id })
+    const backAtF = await p11Until(page, p11AskedAt, { name: T.leaveConfirm, hash: dirty.hash, idx: dirty.state.idx })
+    let s = await readScreen(page)
+    let h = backAtF ? await p11WaitHistoryIndex(page, cdp, fIndex) : await p11History(cdp)
+    const keptB = p11SameFields(formValues(s), formValues(dirty))
+    expectThat(
+      id,
+      backAtF &&
+        s.openDialogs === 1 &&
+        s.showModal === 1 &&
+        s.form &&
+        keptB &&
+        h.currentIndex === fIndex &&
+        p11CurrentId(h) === entryF.id &&
+        h.entries.length === before.entries.length &&
+        songTouches(s).length === 0,
+      line(
+        `b 기록 목록에서 F(CDP ${fIndex}·ID ${entryF.id}) 고름 → ${backAtF ? '확인 창이 열린 채 F로 돌아옴' : '5초 안에 확인 창과 함께 F에 있지 않음'}(대화상자 ` +
+          `${s.openDialogs}개, showModal ${s.showModal}회), 주소 ${s.hash}·history.state.idx ${s.state?.idx}·${p11NavText(h)}, 초안 그대로=${keptB}, ${describeWrites(s)}`,
+      ),
+    )
+    if (!(backAtF && s.openDialogs === 1)) {
+      blocked(id, line('b 나가기 → 목록, c: F로 돌아와 확인 창이 남지 않아 시험하지 못함(미검증)'))
+      return
+    }
+    await page.evaluate(() => window.__p11race.reset())
+    await dialogButton(page, T.leave).click()
+    const left = await p11Until(page, p11ScreenAt, { hash: '#/', idx: dirty.state.idx })
+    h = left ? await p11WaitHistory(page, cdp, (x) => x.currentIndex === dIndex && x.entries[x.currentIndex]?.hash === '#/') : await p11History(cdp)
+    s = await readScreen(page)
+    const calls = await p11CallsNow(page)
+    expectThat(
+      id,
+      left &&
+        leaveDestinationOk(s, 'new', null) &&
+        s.hash === '#/' &&
+        s.state?.idx === dirty.state.idx &&
+        h.currentIndex === dIndex &&
+        p11CurrentId(h) === entryD.id &&
+        h.entries.length === before.entries.length &&
+        calls.back === 1 &&
+        s.raw === dirty.raw &&
+        songTouches(s).length === 0,
+      line(
+        `b 나가기 → ${left ? '목록 도착' : '5초 안에 목록에 닿지 않음'}: ${s.form ? `폼 그대로(초안 그대로=${p11SameFields(formValues(s), formValues(dirty))})` : describeDestination(s)}·` +
+          `history.state.idx ${s.state?.idx}(기대 목록 '#/'·D의 순번 ${dirty.state.idx}), ${p11NavText(h)}(기대 D: CDP ${dIndex}·ID ${entryD.id}), ` +
+          `${p11CallsText(calls)}(history.back 1회여야 함), 저장 원문 그대로=${s.raw === dirty.raw}, ${describeWrites(s)}`,
+      ),
+    )
+    await shot(page, 'P11-16-held-return-leave.png')
+    if (!left) {
+      if (s.form) await p11LateBack(id, page, line, 'b 남은 폼에 이어 쓴 뒤 뒤로(page.goBack) → 물어야 함', P11_HOLD_RETURN_DRAFT.title)
+      blocked(id, line("c '곡 추가' → 입력 → 뒤로: 나가기로 목록에 닿지 않아 시험하지 못함(미검증)"))
+      return
+    }
+
+    // c. 목록에서 '곡 추가' → 입력 → 뒤로 → 다시 물음
+    await p11NewDraftBack(id, page, cdp, line, 'c', s.showModal)
+  } finally {
+    await context.close().catch(() => {})
+  }
+}
+
 /**
  * 사례별·단계별 OK 줄 기대 개수(V3-N8). 단계 이름은 사례 머리 뒤 첫 낱말(전제·a·b·c)이고, 회귀 사례는 단계 없이 '회귀' 하나로 센다.
  * 사례가 실패(X)·미검증 줄 없이 끝났는데 OK 줄 수가 이 표와 다르면 판정 줄이 빠졌거나(단계를 건너뜀) 표가 낡은 것이므로 통과로 보지
@@ -9575,6 +10694,10 @@ const P11_STAGE_OKS = {
   busy: { new: { 전제: 3, a: 2, b: 2, c: 1 }, edit: { 전제: 3, a: 2, b: 2, c: 1 }, diff: { 전제: 3, a: 2, b: 1 } },
   duplicate: { 전제: 2, a: 2 },
   listDuplicate: { 전제: 2, a: 2, b: 2, c: 2 },
+  heldSave: { 전제: 3, a: 1, b: 2, c: 3, d: 2 },
+  heldCancel: { new: { 전제: 3, a: 1, b: 1, c: 2 }, edit: { 전제: 3, a: 1, b: 1, c: 2 } },
+  dupCancel: { 전제: 2, a: 2, b: 1 },
+  heldReturn: { 전제: 3, a: 1, b: 2, c: 1 },
 }
 const p11CountsText = (counts) =>
   Object.entries(counts)
@@ -9643,6 +10766,31 @@ async function scenarioP11(origin) {
   runs.push(
     await p11Run(id, '같은 순번 목록 중복 신규 폼', '[기록 이동] 같은 순번 목록 중복 — 신규 폼: ', P11_STAGE_OKS.listDuplicate, () =>
       p11ListDuplicateCase(id, origin),
+    ),
+  )
+  monitor.phase = 'P11-held-save'
+  runs.push(
+    await p11Run(id, '멈춤 뒤 저장 사슬 신규 폼', '[기록 이동] 멈춤 뒤 저장 사슬 — 신규 폼: ', P11_STAGE_OKS.heldSave, () => p11HoldSaveCase(id, origin)),
+  )
+  for (const mode of ['new', 'edit']) {
+    monitor.phase = `P11-held-cancel-${mode}`
+    const caseName = mode === 'new' ? '신규 폼' : '뷰어에서 연 수정 폼'
+    runs.push(
+      await p11Run(id, `멈춤 중 취소 ${caseName}`, `[기록 이동] 멈춤 중 취소 — ${caseName}: `, P11_STAGE_OKS.heldCancel[mode], () =>
+        p11HoldCancelCase(id, origin, mode, target),
+      ),
+    )
+  }
+  monitor.phase = 'P11-dup-cancel'
+  runs.push(
+    await p11Run(id, '중복 기록 취소 나가기 신규 폼', '[기록 이동] 중복 기록 취소 나가기 — 신규 폼: ', P11_STAGE_OKS.dupCancel, () =>
+      p11DupCancelCase(id, origin),
+    ),
+  )
+  monitor.phase = 'P11-held-return'
+  runs.push(
+    await p11Run(id, '멈춤 뒤 같은 항목 복귀 나가기 신규 폼', '[기록 이동] 멈춤 뒤 같은 항목 복귀 나가기 — 신규 폼: ', P11_STAGE_OKS.heldReturn, () =>
+      p11HoldReturnCase(id, origin),
     ),
   )
   const compared = runs.filter((r) => !r.stopped)
