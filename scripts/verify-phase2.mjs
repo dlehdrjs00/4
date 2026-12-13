@@ -141,6 +141,7 @@
  *        안에 보이는지도 본다). 선택 칸 지움 양방향(A 가수 지움 + B 가사 → 가수 ''·B 가사, B TJ 지움 + A 제목 → tjNumber 속성 없음·A
  *        제목), CRLF 가사 곡(B 가수·A 제목 → 가사 원문 ===), 즐겨찾기(B 뷰어 별 → A 제목 저장 → 별 유지·createdAt 그대로·updatedAt
  *        증가), 같은 값 양쪽(저장·안내 없음), 다른 탭 삭제(not-found 안내·새 곡 없음·쓰기 0회)
+ *        B 가사 저장 뒤 A 첫 읽기만 실패: 제목 변경·가사 충돌·변경 없음 모두 쓰기 0회, 원문·초안 유지. 재시도 시 병합·충돌·무변경 확인
  *   P11  같은 주소 기록 항목 이동(독립 인수 검수 지적 2. 이 항목의 검사 줄은 '[기록 이동]'으로 시작): 목록 → '곡 추가' → 같은 탭
  *        주소 '#/' 열기 → '곡 추가'로 '#/new' 기록 항목이 둘인 신규 폼, 목록 → 곡 → '곡 수정' → '#/' → 같은 곡 → '곡 수정'으로 같은
  *        '#/edit/<ID>' 항목이 둘인 수정 폼(초안을 쓴 뒤 같은 프로필의 다른 탭이 그 곡 가사를 고쳐 저장해 둠) 각각에서 기록 목록의 앞
@@ -654,6 +655,7 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  * - failSongWrites: true인 동안 곡 키 setItem만 QuotaExceededError로 실패시킨다(읽기·다른 키는 그대로)
  * - failSongReads: true인 동안 곡 키 getItem만 SecurityError로 실패시킨다(쓰기·다른 키는 그대로). 화면을 연 뒤 저장소를
  *   읽을 수 없게 된 상태(사이트 데이터 차단 등)의 근사다. 앱은 읽기 예외를 접근 불가(unavailable)로 다룬다
+ * - failNextSongRead: 다음 곡 키 읽기만 실패시킨다. 같은 제출에서 다시 읽으면 성공한다(P10).
  * - rawSet: 기록·주입을 거치지 않는 원래 setItem(화면을 연 뒤 저장값을 바꾸는 시험 준비용)
  * - rawGet: 읽기 실패 주입을 거치지 않는 원래 getItem(readScreen이 저장 원문을 읽을 때 쓴다)
  * - showModal: HTMLDialogElement.prototype.showModal 호출(대화상자 문구)
@@ -670,7 +672,7 @@ const corruptCase = (slug) => CORRUPT_CASES.find((c) => c.slug === slug)
  */
 const INIT_SCRIPT = `(() => {
   const SONGS_KEY = ${JSON.stringify(SONGS_KEY)};
-  const t = { writes: [], showModal: [], failSongWrites: false, failSongReads: false };
+  const t = { writes: [], showModal: [], failSongWrites: false, failSongReads: false, failNextSongRead: false };
   const proto = Storage.prototype;
   const get = proto.getItem, set = proto.setItem, remove = proto.removeItem, clear = proto.clear;
   const isLocal = (s) => { try { return s === window.localStorage; } catch { return false; } };
@@ -692,7 +694,10 @@ const INIT_SCRIPT = `(() => {
     return clear.call(this);
   };
   proto.getItem = function (k) {
-    if (t.failSongReads && isLocal(this) && String(k) === SONGS_KEY) throw new DOMException('verify-phase2: 의도한 읽기 실패', 'SecurityError');
+    if ((t.failSongReads || t.failNextSongRead) && isLocal(this) && String(k) === SONGS_KEY) {
+      t.failNextSongRead = false;
+      throw new DOMException('verify-phase2: 의도한 읽기 실패', 'SecurityError');
+    }
     return get.call(this, k);
   };
   t.rawSet = (k, v) => set.call(window.localStorage, k, v);
@@ -8317,6 +8322,60 @@ async function scenarioP10(origin) {
     )
     await shot(a, 'P10-4-deleted-not-found.png')
   })
+
+  // 첫 조회만 실패시키면, 오래된 폼을 그대로 저장하는 경로가 두 번째 읽기에 성공해 B의 가사를 덮는지 확인할 수 있다.
+  for (const { slug, label, changes } of [
+    { slug: 'merge', label: 'T1 제목만 수정', changes: { title: input.aTitle } },
+    { slug: 'conflict', label: 'T2 가사 충돌', changes: { lyrics: input.aLyrics } },
+    { slug: 'unchanged', label: 'T3 변경 없음', changes: {} },
+  ]) {
+    await p10Case(id, origin, `read-once-${slug}`, `첫 읽기만 실패 · ${label}`, async (context, name) => {
+      const a = await p10OpenEdit(context, origin, song.id)
+      const b = await p10OpenEdit(context, origin, song.id)
+      const bs = await p10SaveFirstInB(id, name, a, b, song.id, { lyrics: input.bLyrics }, '가사만 고쳐', (x) => x.lyrics === input.bLyrics)
+      if (!bs) return
+      await fillForm(a, changes)
+      const draft = formValues(await readScreen(a))
+      await a.evaluate(() => { window.__p2.failNextSongRead = true })
+      const settled = await p10TapSave(a, song.id)
+      const s = await readScreen(a)
+      const injected = await a.evaluate(() => !window.__p2.failNextSongRead)
+      const kept = s.form && s.hash === editHash(song.id) && fmt(formValues(s)) === fmt(draft)
+      const warned = s.alerts.length === 1 && s.alerts[0].includes(STORAGE_MESSAGE.unavailable)
+      expectThat(
+        id,
+        injected && settled && warned && kept && songTouches(s).length === 0 && s.raw === bs.raw,
+        `[두 탭] ${name}: 예외 주입=${injected}, 접근 불가 안내=${warned}, 화면 ${p10Where(s)}, 초안 유지=${kept}, ` +
+          `A ${describeWrites(s)}, B 저장 원문 유지=${s.raw === bs.raw}${p10SaveNote(settled)}`,
+      )
+      if (!kept) return
+      if (slug !== 'unchanged') {
+        const armed = await a.evaluate(() => window.__p2.beforeUnload().listeners > 0)
+        await button(a, T.cancel).click()
+        await waitDialog(a, T.leaveConfirm)
+        await dialogButton(a, T.stay).click()
+        await waitNoDialog(a)
+        const stayed = await readScreen(a)
+        expectThat(id, armed && fmt(formValues(stayed)) === fmt(draft) && songTouches(stayed).length === 0, `[두 탭] ${name}: 이탈 확인 후 머무르기 → 초안 유지·쓰기 없음`)
+      }
+      const retry = await p10SaveLaterInA(a, song.id)
+      if (slug === 'merge') {
+        p10ExpectMerged(id, name, retry, bs, song.id,
+          (x, screen) => x.title === input.aTitle && x.lyrics === input.bLyrics && screen.viewer?.text === input.bLyrics,
+          () => '재시도 시 A 제목과 B 가사 병합')
+      } else if (slug === 'conflict') {
+        p10ExpectConflict(id, name, retry, bs, song.id, [LABELS.lyrics], '재시도 시 가사 충돌')
+      } else {
+        const after = retry.s
+        expectThat(
+          id,
+          retry.settled && after.hash === songHash(song.id) && after.viewer?.text === input.bLyrics &&
+            after.alerts.length === 0 && after.raw === bs.raw && songTouches(after).length === 0,
+          `[두 탭] ${name}: 재시도 → ${describeScreen(after)}, B 가사 표시=${after.viewer?.text === input.bLyrics}, 원문 유지=${after.raw === bs.raw}, A ${describeWrites(after)}`,
+        )
+      }
+    })
+  }
 }
 
 // ───────────────────────── P11 같은 주소 기록 항목 이동 ─────────────────────────

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { getSongById, getSongLoadStatus, saveSong } from '../storage/songStorage.ts'
+import { getSongById, getSongLoadStatus, readSongForEdit, saveSong } from '../storage/songStorage.ts'
 import type { SongLoadStatus } from '../storage/songStorage.ts'
 import type { SongInput } from '../types/song.ts'
 import { finishEditSave, finishNewSave, goBackToList, leaveForm } from '../router.ts'
@@ -615,9 +615,9 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
   // 입력값은 문자열 원문 그대로 둔다(수정이면 저장된 원문에서 시작). 입력 요소는 줄바꿈을 지우거나(input)
   // \r\n·\r을 \n으로 바꿔(textarea) 보여 주므로 상태와 보이는 값이 다를 수 있다. 수정 저장은 화면에 같게 보이는(바꾸지
   // 않은) 필드에 저장 직전에 읽은 저장값 원문을 넘기거나(제목·가사) 아무것도 넘기지 않으므로(가수·번호, 저장소가 지금 값을
-  // 유지) 제목만 고쳐도 CRLF가 든 가사 원문이 그대로 남고, 폼을 연 뒤 다른 탭에서 저장한 값도 덮지 않는다(planSongUpdate.
-  // 저장 직전에 곡을 읽지 못하면 toSongInput이 초기값 원문을 넘기고 저장소가 거부한다). isFormDirty도 같은 기준이라 묻지
-  // 않는다. 이 차이로 React가 값을 다시 넣어도 보이는 값이 같으면 브라우저는 커서·실행 취소 기록을 건드리지 않는다(HTML 표준)
+  // 유지) 제목만 고쳐도 CRLF가 든 가사 원문이 그대로 남고, 폼을 연 뒤 다른 탭에서 저장한 값도 덮지 않는다(planSongUpdate).
+  // isFormDirty도 같은 기준이라 줄바꿈 표기만 다르면 이탈 여부를 묻지 않는다.
+  // 이 차이로 React가 값을 다시 넣어도 보이는 값이 같으면 브라우저는 커서·실행 취소 기록을 건드리지 않는다(HTML 표준)
   const [values, setValues] = useState<SongFormValues>(initial)
   const [errors, setErrors] = useState<SongFormErrors>({})
   const [failure, setFailure] = useState<SongSaveFailure | null>(null)
@@ -691,53 +691,34 @@ function SongFormEditor({ pageTitle, route, initial }: SongFormEditorProps) {
       return
     }
 
-    if (route.name === 'edit') {
-      // 수정: 지금 저장된 곡을 여기서 한 번만 읽어 아래 두 판단(바꾼 것 없는 저장, 다른 탭·창에서 저장한 변경과 합치기)에
-      // 함께 쓰고, 같은 동기 처리 안에서 저장까지 마친다.
-      // 곡을 읽지 못하면(undefined) 폼을 연 뒤 다른 탭에서 곡이 삭제됐거나 저장값이 손상·접근 불가가 된 것이다. 그때는 바꾼 것이
-      // 없어도 맨 아래 저장 경로(toSongInput → saveSong)로 보내 not-found·corrupted·unavailable 안내를 띄우고 입력·주소를
-      // 그대로 둔다(저장소가 거부하므로 그 곡을 쓰지 않고 새 곡도 만들지 않는다). 그냥 뷰어로 가면 폼에 남아 있던 그 곡의 마지막
-      // 사본이 안내 없이 닫힌다. 폼을 연 뒤 곡 키 자체가 없어졌으면(앱 코드는 이 키를 지우지 않는다) 아래 getSongById 안의
-      // 저장소 읽기(getSongs)가 첫 실행처럼 샘플 두 곡을 기록하고 읽는다(쓰기 1회, 저장소 동작). 샘플이 아닌 곡은 그 뒤 곡을
-      // 읽지 못해 위의 not-found 안내로 간다. 샘플 곡(고정 ID)은 다시 만든 샘플을 지금 저장값으로 읽으므로 아래 일반 경로가
-      // 그 샘플을 다른 탭·창이 저장한 값처럼 다룬다. 바꾼 것이 없으면 안내 없이 뷰어로 가고(폼을 열 때 샘플과 달랐던 사본도
-      // 닫힌다), 바꾼 칸이 충돌로 판정되면(폼을 연 시점 값·샘플 값·새 값이 모두 다름) 충돌 안내를 띄우고 수정은 쓰지 않으며
-      // (실제로 다른 탭이 저장하지 않았어도 그 문구다), 아니면 샘플에 이 폼이 바꾼 칸만 합쳐 저장한다(바꾸지 않은 칸은 샘플 값).
-      const current = getSongById(route.songId)
-      if (current !== undefined) {
-        // 바꾼 것이 없으면(이탈 확인과 같은 변경 판정) 쓰지 않는다. 저장하면 내용은 같은데 수정 시각만 바뀌어 목록 순서가
-        // 달라진다. 키보드로 뷰어 '곡 수정'을 누른 Enter가 한 번 더(연타·길게 눌러 자동 반복) 들어오면 열린 폼의 제목 입력에서
-        // 암묵적 제출이 되어 이렇게 된다. 저장에 성공했을 때처럼 원래 뷰어로 돌아간다. 폼을 연 뒤 다른 탭에서 제목 등을 바꿨어도
-        // 쓰지 않으므로 그 변경을 덮지 않는다.
-        // - savingRef·disarm: 뷰어에서 연 폼이면 돌아가는 이동이 history.back()이라 비동기다. 그 이동이 도착하기 전에 값을
-        //   바꾸고 다시 제출해도 쓰지 않고(savingRef), 그 이동과 새로고침·탭 닫기가 이탈 확인에 막히지 않게 한다(disarm).
-        //   tests/appIntegration.test.tsx의 '이동 도착 전 값 변경' 시험이 두 줄을 고정한다
-        if (!isFormDirty(initial, values)) {
-          savingRef.current = true
-          disarm()
-          finishEditSave(route.songId)
-          return
-        }
-        // 이 폼에서 바꾼 칸만 지금 저장값에 합쳐 저장한다(planSongUpdate). 폼을 연 뒤 다른 탭이나 창에서 다른 칸을 고쳐 저장했으면
-        // 그 변경은 그대로 남는다(폼을 연 시점 값을 모두 보내면 그 변경을 안내 없이 되돌린다. 검수 지적: 다른 탭에서 고친 가사가
-        // 이 폼의 제목만 고친 저장으로 사라짐).
-        // 같은 칸을 양쪽에서 다르게 고쳤으면 저장하지 않는다: saveSong을 부르지 않아(쓰기 0회) 먼저 저장된 내용을 덮어쓰지 않고,
-        // 이 폼의 입력도 버리지 않는다. 충돌 안내를 저장 실패 안내 자리에 띄우고 입력·주소·화면과 이탈 확인은 그대로 둔다.
-        // savingRef는 잠그지 않는다: 그 칸을 다른 탭 값과 같게 고치면 다시 저장할 수 있고, 저장할 때마다 저장값을 새로 읽으므로
-        // 같은 충돌이면 다시 거절한다
-        const plan = planSongUpdate(initial, values, current, route.songId)
-        if (!plan.ok) {
-          setFailure({ kind: 'conflict', fieldLabels: plan.conflicts.map((field) => FIELD_LABELS[field]) })
-          return
-        }
-        saveAndLeave(plan.input)
-        return
-      }
+    if (route.name === 'new') {
+      saveAndLeave(toSongInput(values, initial))
+      return
     }
 
-    // 신규는 ID 없이 다섯 필드를 그대로 넘긴다. 수정인데 위에서 곡을 읽지 못했으면 경로의 ID 그대로(빈 ID도 수정으로) 폼을 연
-    // 시점 값을 기준으로 넘겨 저장소가 not-found·corrupted·unavailable로 거부하게 한다(toSongInput 참고)
-    saveAndLeave(toSongInput(values, initial, route.name === 'edit' ? route.songId : undefined))
+    // 최신 곡을 읽지 못한 채 초기값으로 저장하면 일시적인 읽기 실패 뒤 다른 탭의 변경을 덮어쓸 수 있다.
+    // 변경 없는 폼도 그대로 두고, 사용자가 다시 저장할 때 최신 곡을 새로 확인한다.
+    const current = readSongForEdit(route.songId)
+    if (!current.ok) {
+      setFailure({ kind: 'storage', error: current.error, message: current.message })
+      return
+    }
+
+    // 변경이 없으면 수정 시각을 갱신하지 않는다. 비동기 뒤로가기가 끝나기 전의 중복 제출도 막는다.
+    if (!isFormDirty(initial, values)) {
+      savingRef.current = true
+      disarm()
+      finishEditSave(route.songId)
+      return
+    }
+
+    // 이 폼이 바꾼 칸만 합친다. 같은 칸을 다르게 고친 경우 양쪽의 값을 모두 보존한다.
+    const plan = planSongUpdate(initial, values, current.value, route.songId)
+    if (!plan.ok) {
+      setFailure({ kind: 'conflict', fieldLabels: plan.conflicts.map((field) => FIELD_LABELS[field]) })
+      return
+    }
+    saveAndLeave(plan.input)
   }
 
   /** 저장소에 쓴다. 실패하면 입력·주소·화면을 그대로 두고 이유를 알리고, 성공하면 이탈 확인을 끄고 뷰어로 간다 */

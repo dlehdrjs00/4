@@ -18,7 +18,7 @@ const NEXT_STEP: Record<StorageErrorCode, string> = {
 
 /**
  * 곡 폼이 저장하지 못한 이유.
- * - storage: 저장소(saveSong)가 쓰기를 거부했다. message는 저장소가 돌려준 한국어 안내다.
+ * - storage: 수정 전 조회 또는 저장에 실패했다. message는 저장소가 돌려준 한국어 안내다.
  * - conflict: 수정 폼을 연 뒤 다른 탭이나 창에서 같은 칸을 다르게 고쳐 저장했다. 먼저 저장된 내용을 덮어쓰지 않도록 폼이
  *   저장을 부르지 않았다(src/lib/songForm.ts의 planSongUpdate). fieldLabels는 겹친 칸의 레이블이다(폼 순서).
  */

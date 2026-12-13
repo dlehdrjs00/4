@@ -355,6 +355,19 @@ export function getSongById(id: string): Song | undefined {
   return getSongs().find((song) => song.id === id)
 }
 
+/**
+ * 수정 제출 직전에 곡과 실패 사유를 한 번의 읽기로 확인한다.
+ * 폼을 연 뒤 키가 사라졌다면 샘플을 다시 만들지 않는다. 고정 ID가 같은 샘플도 수정하던 곡으로 볼 수 없다.
+ */
+export function readSongForEdit(id: string): StorageResult<Song> {
+  const state = readSongState()
+  if (state.status === 'uninitialized') return failure('not-found')
+  if (state.status !== 'ok') return failure(state.status)
+
+  const song = state.songs.find((item) => item.id === id)
+  return song ? { ok: true, value: song } : failure('not-found')
+}
+
 /** 곡 데이터 읽기 상태. getSongs와 같은 기준으로 판정한다(제목·가사가 빈 곡이 있으면 corrupted). 아무것도 쓰지 않는다 */
 export function getSongLoadStatus(): SongLoadStatus {
   const { status } = readSongState()

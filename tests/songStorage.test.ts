@@ -22,6 +22,7 @@ import {
   getSongById,
   getSongLoadStatus,
   getSongs,
+  readSongForEdit,
   saveSettings,
   saveSong,
   toggleFavorite,
@@ -321,6 +322,30 @@ describe('초기화된 곡 목록이 있음', () => {
   })
 })
 
+describe('수정 제출 전 조회', () => {
+  it('키가 사라지면 고정 ID의 샘플도 새로 만들지 않는다', () => {
+    const write = spyOnSetItem()
+    expectFailure(readSongForEdit(PAPER_ID), 'not-found')
+    expectFailure(readSongForEdit('user-song'), 'not-found')
+    expect(write).not.toHaveBeenCalled()
+    expect(readSongsRaw()).toBeNull()
+  })
+
+  it('한 번의 읽기에서 난 예외를 그대로 알리고 다음 조회에서 최신 곡을 돌려준다', () => {
+    const song = makeSong()
+    putSongs([song])
+    const write = spyOnSetItem()
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    expectFailure(readSongForEdit(song.id), 'unavailable')
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(expectOk(readSongForEdit(song.id))).toStrictEqual(song)
+    expectFailure(readSongForEdit('없는-id'), 'not-found')
+    expect(write).not.toHaveBeenCalled()
+  })
+})
+
 describe('읽기 예외·깨진 JSON·잘못된 곡 데이터 구조: 원본 보존', () => {
   const VALID = {
     id: 'a',
@@ -415,6 +440,7 @@ describe('읽기 예외·깨진 JSON·잘못된 곡 데이터 구조: 원본 보
 
       expect(getSongs()).toEqual([])
       expect(getSongById('a')).toBeUndefined()
+      expectFailure(readSongForEdit('a'), 'corrupted')
       expect(getSongById(PAPER_ID)).toBeUndefined()
       expect(getSongLoadStatus()).toBe('corrupted')
       expect(setItem).not.toHaveBeenCalled()

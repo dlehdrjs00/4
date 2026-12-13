@@ -3155,6 +3155,52 @@ function songWrites(write: ReturnType<typeof setItemSpy>): number {
 // 다른 탭·창의 저장은 폼과 같은 저장소 모듈(storage)의 saveSong·toggleFavorite·deleteSong을 직접 불러 흉내 낸다(같은
 // localStorage에 바로 쓴다). 폼은 storage 이벤트를 듣지 않으므로 화면은 그대로이고, 저장할 때 저장값을 다시 읽는다
 describe('다른 탭·창에서 같은 곡을 저장한 뒤 수정 저장', () => {
+  it.each(['곡 제목', '가사', '변경 없음'])('첫 읽기만 실패하면 쓰지 않고 재시도 때 최신 가사와 다시 비교한다 (%s)', async (change) => {
+    seed([SONG_A])
+    await openEditDirect('song-a')
+    const otherLyrics = '다른 탭의 최신 가사'
+    expect(storage.saveSong({ id: 'song-a', title: SONG_A.title, lyrics: otherLyrics }).ok).toBe(true)
+    const otherRaw = rawSongs()
+    if (change !== '변경 없음') await type(change, '이 폼에서 고친 값')
+    const draft = screenValues()
+    const write = setItemSpy()
+    const saveSong = vi.spyOn(storage, 'saveSong')
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+
+    await save()
+
+    expect(read.mock.calls[0]).toEqual([SONGS_KEY])
+    expect(songWrites(write)).toBe(0)
+    expect(saveSong).not.toHaveBeenCalled()
+    expect(rawSongs()).toBe(otherRaw)
+    expect(alerts()[0]?.textContent).toContain('이 브라우저에서는 저장소를 사용할 수 없어요.')
+    expect(window.location.hash).toBe('#/edit/song-a')
+    expect(screenValues()).toEqual(draft)
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(change !== '변경 없음')
+
+    await save()
+
+    if (change === '곡 제목') {
+      expect(songWrites(write)).toBe(1)
+      expect(storedSongs()[0]).toMatchObject({ title: draft.title, lyrics: otherLyrics })
+    } else {
+      expect(songWrites(write)).toBe(0)
+      expect(rawSongs()).toBe(otherRaw)
+    }
+    if (change === '가사') {
+      expect(alerts()[0]?.textContent).toBe(conflictText('가사'))
+      expect(window.location.hash).toBe('#/edit/song-a')
+      expect(screenValues()).toEqual(draft)
+    } else {
+      expect(alerts()).toHaveLength(0)
+      expect(window.location.hash).toBe('#/song/song-a')
+    }
+  })
+
   it('검수 순서: 폼을 연 뒤 다른 탭이 가사를 고쳐 저장하고 이 폼에서 제목만 고쳐 저장하면, 제목은 이 폼 값·가사는 다른 탭 값으로 한 번 쓰고 원래 뷰어로 간다(안내 없음)', async () => {
     seed([SONG_A, SONG_B])
     await openEditFromViewer('song-a')
