@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 노래방 가사 PWA · 브라우저(E2E) 회귀 검증 스크립트(Phase 1의 보장 + Phase 2 화면 구조)
+ * 노래방 가사 PWA · 브라우저(E2E) 회귀 검증 스크립트(Phase 1의 보장 + Phase 2·3 화면 구조)
  *
  * 실행: npm run verify:e2e   (= node scripts/verify-e2e.mjs [옵션])
  *
@@ -13,7 +13,8 @@
  *
  * Phase 2(곡 등록·수정·삭제, 검색, 즐겨찾기)로 화면이 바뀌어 갱신한 항목(Phase 2 지시서 5절 2항)
  * - E3: '입력·버튼 0개(목록)·뒤로가기 버튼만(뷰어)' 대신, Phase 2 필수 UI(목록 검색창·즐겨찾기만 보기·곡 추가·카드 별,
- *   뷰어 헤더 네 버튼, 곡 추가·수정 폼의 입력 다섯 개와 저장·취소)가 있고 Phase 3·4 전용 UI가 없는지 본다.
+ *   뷰어 헤더 네 버튼, 곡 추가·수정 폼의 입력 다섯 개와 저장·취소)와 뷰어 전용 Phase 3 조작 바를 확인한다.
+ *   Phase 4 기능은 모든 화면에서, Phase 3 기능은 목록과 폼에서 없어야 한다.
  * - E5: 고정된 Tab 횟수 대신 실제 포커스 순서(목록: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어: 가사에서 Shift+Tab)를 단언한다.
  * - 11: 헤더의 첫 버튼('header button') 대신 이름이 '목록으로 돌아가기'인 헤더 버튼을 집는다.
  * - 7은 0곡 화면의 '첫 번째 곡 등록하기'를, 8·E6·E2는 손상·접근 불가·없는 곡 화면의 구조(8은 손상 안내 우선, E6은 접근 불가
@@ -103,6 +104,7 @@ const starName = (song) =>
   isBlankText(song.artist ?? '') ? `${song.title.trim()} 즐겨찾기` : `${song.title.trim()}, ${song.artist.trim()} 즐겨찾기`
 /** 곡이 있는 뷰어 헤더의 버튼(문서 순서 = Tab 순서) */
 const VIEWER_BUTTONS = [BACK_BUTTON_NAME, '즐겨찾기', '곡 수정', '곡 삭제']
+const VIEWER_FOOTER_BUTTONS = ['글자 작게', '글자 크게', '원문 표시', '발음 강조', '화면 유지']
 /** 곡 추가·수정 폼의 입력 요소(레이블)와 버튼(문서 순서) */
 const FORM_INPUTS = ['곡 제목', '가수', 'TJ 번호', '금영(KY) 번호', '가사']
 const FORM_INPUT_KINDS = ['input:text', 'input:text', 'input:text', 'input:text', 'textarea']
@@ -126,7 +128,8 @@ const LOAD_PROBLEM_LABEL = { corrupted: '손상 안내 우선', unavailable: '�
  * Phase 3·4 전용 컨트롤의 이름·글자에 들어갈 낱말(글자 크기 조절, 원문·발음 줄 스타일, 원문 숨김, 화면 꺼짐 방지,
  * JSON 백업·복원(내보내기·가져오기), 설정 화면). 이런 이름의 컨트롤이 Phase 2 화면에 있으면 안 된다
  */
-const PHASE34_WORDS = ['글자 크기', '원문', '발음', '화면 꺼짐', '백업', '복원', '내보내기', '가져오기', '설정']
+const PHASE4_WORDS = ['백업', '복원', '내보내기', '가져오기', '설정']
+const PHASE34_WORDS = ['글자 크기', '원문', '발음', '화면 꺼짐', ...VIEWER_FOOTER_BUTTONS, ...PHASE4_WORDS]
 /** Phase 3·4 전용 컨트롤 모양(글자 크기 슬라이더, 백업 파일 선택, 켜고 끄는 스위치) */
 const PHASE34_SHAPES = 'input[type="range"], input[type="file"], [role="slider"], [role="switch"]'
 
@@ -213,7 +216,7 @@ defineCheck('10', '오프라인 중 외부 네트워크 요청 0건·콘솔 에�
 defineCheck('11', '뷰어 가사 계산 스타일(22px·pre-wrap)·본문 스크롤 후 "목록으로 돌아가기" 버튼(헤더 버튼 모두 화면 안)')
 defineCheck('E1', '추가: 빌드 산출물(manifest·실제 PNG 아이콘·서비스 워커·등록 코드·precache 목록)')
 defineCheck('E2', '추가: 잘못된 곡 ID 주소 → 안내(목록 복귀 버튼만) 후 목록 복귀')
-defineCheck('E3', '추가: Phase 2 필수 UI 존재·Phase 3·4 전용 UI 부재(목록·뷰어·곡 수정 폼·곡 추가 폼)')
+defineCheck('E3', '추가: Phase 2 필수 UI와 뷰어 전용 조작 바, Phase 4 UI 부재(목록·뷰어·곡 수정 폼·곡 추가 폼)')
 defineCheck('E4', '추가: 레이아웃·색상(모바일 폭, 데스크톱 중앙 max-w-md, #0F0F12/#F5F5F7)')
 defineCheck('E5', '추가: 키보드 포커스 순서(목록 Tab: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어 Shift+Tab: 곡 삭제 → 곡 수정 → 즐겨찾기 → 목록으로 돌아가기)·Enter로 열기·복귀 → 카드 포커스 복귀')
 defineCheck('E6', '추가: localStorage 읽기 예외(getItem throw) → 화면 열림·접근 불가 안내 우선·쓰기 없음')
@@ -670,11 +673,11 @@ async function readState(page) {
  * - 접근 가능한 이름은 이 앱이 쓰는 방식만 간단히 계산한다: aria-labelledby → aria-label → 연결된 <label> →
  *   (입력 요소) title·placeholder / (그 밖) 글자·title. 필수 컨트롤은 E3에서 Playwright의 역할·이름 조회로도 교차 확인한다.
  * - Phase 3·4 전용 UI는 두 가지로 찾는다. 모양(PHASE34_SHAPES: 슬라이더·파일 선택·스위치)과, 포커스·조작할 수 있는 요소의
- *   이름·글자·title·placeholder에 PHASE34_WORDS가 들어 있는지. 입력 요소의 값(사용자 가사 등)과 가사 본문 스크롤 영역
+ *   이름·글자·title·placeholder에 PHASE34_WORDS(뷰어는 PHASE4_WORDS)가 들어 있는지. 입력 요소의 값(사용자 가사 등)과 가사 본문 스크롤 영역
  *   (main[tabindex])은 컨트롤 이름이 아니므로 보지 않는다. 카드 링크의 이름은 곡 제목·가수·번호라서, 이 검사는 샘플 곡처럼
  *   그런 낱말이 없는 데이터에서 돌린다.
  */
-async function inspectUi(page) {
+async function inspectUi(page, words = PHASE34_WORDS) {
   return page.evaluate(
     ({ words, shapes }) => {
       const clean = (value) => String(value ?? '').replace(/\s+/g, ' ').trim()
@@ -754,7 +757,7 @@ async function inspectUi(page) {
         },
       }
     },
-    { words: PHASE34_WORDS, shapes: PHASE34_SHAPES },
+    { words, shapes: PHASE34_SHAPES },
   )
 }
 
@@ -762,13 +765,13 @@ const buttonNames = (ui) => ui.buttons.map((b) => b.name)
 /** 버튼이 하나 이상 있고 전부 '목록으로 돌아가기'인지(없는 곡·불러오기 문제 뷰어: 즐겨찾기·수정·삭제가 없어야 한다) */
 const onlyBackButtons = (ui) => ui.buttons.length > 0 && ui.buttons.every((b) => b.name === BACK_BUTTON_NAME)
 
-/** Phase 3·4 전용 UI(모양·낱말)가 없는지 */
-function expectPhase34Absent(id, label, ui) {
+/** 아직 도입하지 않을 UI(모양·낱말)가 없는지 */
+function expectFutureUiAbsent(id, label, ui, phases = '3·4') {
   return expectThat(
     id,
     ui.phase34Shapes.length === 0 && ui.phase34Named.length === 0,
-    `${label}: Phase 3·4 전용 UI 없음 — 슬라이더·파일 선택·스위치 ${ui.phase34Shapes.length ? fmt(ui.phase34Shapes) : '0개'}, ` +
-      `Phase 3·4 낱말이 이름·글자에 든 컨트롤 ${ui.phase34Named.length ? fmt(ui.phase34Named) : '0개'}`,
+    `${label}: Phase ${phases} 전용 UI 없음 — 슬라이더·파일 선택·스위치 ${ui.phase34Shapes.length ? fmt(ui.phase34Shapes) : '0개'}, ` +
+      `Phase ${phases} 낱말이 이름·글자에 든 컨트롤 ${ui.phase34Named.length ? fmt(ui.phase34Named) : '0개'}`,
   )
 }
 
@@ -820,7 +823,7 @@ async function expectFormUi(id, page, label, expectedHash) {
     sameArray(buttonNames(ui), FORM_BUTTONS) && ui.buttons.every((b) => b.visible),
     `${label}: 버튼(문서 순서) ${fmt(buttonNames(ui))}, 모두 보임=${ui.buttons.every((b) => b.visible)}`,
   )
-  expectPhase34Absent(id, label, ui)
+  expectFutureUiAbsent(id, label, ui)
   return ui
 }
 
@@ -828,19 +831,20 @@ async function expectFormUi(id, page, label, expectedHash) {
 const songKeyWrites = (log) => log.filter((e) => e.op === 'clear' || e.key === SONGS_KEY)
 const cardIds = (state) => state.cards.map((c) => c.id)
 
-/** 뷰어의 가사 본문(가장 안쪽에서 표지 문구를 담은 요소)과 계산 스타일을 읽는다 */
+/** 줄별 span을 포함한 가사 전체와 기본 글자 크기를 읽는다. 각 줄에는 텍스트만 허용한다 */
 async function readViewer(page, marker) {
   return page.evaluate((marker) => {
     const main = document.querySelector('main[aria-label="가사"]')
-    const holders = main ? Array.from(main.querySelectorAll('*')).filter((el) => el.textContent.includes(marker)) : []
-    const el = holders.at(-1) ?? null
+    const el = main?.querySelector('p.lyrics-text')
+    const lines = Array.from(el?.children ?? [])
     const cs = el ? getComputedStyle(el) : null
     return {
       hash: location.hash,
       headerTitle: document.querySelector('header h1')?.textContent.trim() ?? null,
       tag: el?.tagName.toLowerCase() ?? null,
       text: el?.textContent ?? null,
-      innerHTMLHasTags: el ? el.children.length > 0 : null,
+      plainLines: lines[0]?.textContent.includes(marker) &&
+        lines.every((line) => line.matches('span.lyric-line[data-kind][data-line-index]') && line.children.length === 0),
       fontSize: cs?.fontSize ?? null,
       whiteSpace: cs?.whiteSpace ?? null,
       overflowWrap: cs?.overflowWrap ?? null,
@@ -863,7 +867,7 @@ function viewerMatches(v, sample) {
     v.hash === `#/song/${encodeURIComponent(sample.id)}` &&
     v.headerTitle === sample.title &&
     v.text === sample.lyrics &&
-    v.innerHTMLHasTags === false
+    v.plainLines
   )
 }
 function describeViewer(v) {
@@ -1231,11 +1235,11 @@ async function checkFirstVisitAndReload(page, first, label, getLoads) {
 }
 
 /**
- * E3: Phase 2 필수 UI가 있고 Phase 3·4 전용 UI가 없는지 본다(Phase 1의 'Phase 2~4 UI 부재'를 바꾼 검사).
+ * E3: Phase 2 필수 UI와 뷰어에만 있는 Phase 3 조작 바를 확인하고, Phase 4 UI가 없는지 본다.
  * 샘플 두 곡 목록 → 샘플 1 뷰어 → 곡 수정 폼 → 취소 → 뷰어 → 목록 → 곡 추가 폼 → 취소 → 목록.
  * 아무것도 입력·저장하지 않으므로 곡 키 쓰기 0회와 저장 원문 유지도 함께 본다.
  */
-async function checkPhase2Ui(page) {
+async function checkRequiredUi(page) {
   const id = 'E3'
   const start = await readState(page)
   const store = parseJson(start.raw)
@@ -1280,24 +1284,32 @@ async function checkPhase2Ui(page) {
     sameArray(buttonNames(list), expectedListButtons),
     `목록: 버튼 전체(문서 순서) ${fmt(buttonNames(list))} = 기대 ${fmt(expectedListButtons)}`,
   )
-  expectPhase34Absent(id, '목록', list)
+  expectFutureUiAbsent(id, '목록', list)
   await shot(page, 'E3-list.png')
 
   // 뷰어(목록에서 샘플 1 열기)
   await page.getByRole('link', { name: new RegExp(SAMPLE1.title) }).click()
   await page.getByRole('main', { name: '가사' }).waitFor()
-  const viewer = await inspectUi(page)
+  const viewer = await inspectUi(page, PHASE4_WORDS)
   expectThat(
     id,
     viewer.hash === `#/song/${encodeURIComponent(SAMPLE1.id)}` &&
-      sameArray(buttonNames(viewer), VIEWER_BUTTONS) && viewer.buttons.every((b) => b.visible) && viewer.inputs.length === 0,
+      sameArray(buttonNames(viewer).slice(0, VIEWER_BUTTONS.length), VIEWER_BUTTONS) &&
+      viewer.buttons.length === VIEWER_BUTTONS.length + VIEWER_FOOTER_BUTTONS.length &&
+      viewer.buttons.every((b) => b.visible) && viewer.inputs.length === 0,
     `뷰어(${viewer.hash}): 버튼(문서 순서) ${fmt(buttonNames(viewer))}, 모두 보임=${viewer.buttons.every((b) => b.visible)}, 입력 요소 ${viewer.inputs.length}개`,
   )
   const favorite = page.getByRole('button', { name: '즐겨찾기', exact: true })
   const favoritePressed = (await favorite.count()) === 1 ? await favorite.getAttribute('aria-pressed') : null
   const favoriteStored = String(songsById.get(SAMPLE1.id)?.isFavorite === true)
   expectThat(id, favoritePressed === favoriteStored, `뷰어: "즐겨찾기" aria-pressed="${favoritePressed}"(저장값 ${favoriteStored})`)
-  expectPhase34Absent(id, '뷰어', viewer)
+  const footer = page.locator('footer')
+  for (const name of VIEWER_FOOTER_BUTTONS) {
+    const control = footer.getByRole('button', { name, exact: true })
+    const shown = (await control.count()) === 1 && await control.isVisible()
+    expectThat(id, shown, `뷰어 하단 "${name}" 버튼 1개 보임=${shown}`)
+  }
+  expectFutureUiAbsent(id, '뷰어', viewer, '4')
   await shot(page, 'E3-viewer.png')
 
   // 곡 수정 폼(뷰어에서) → 취소(변경 없음) → 뷰어 → 목록
@@ -1367,8 +1379,8 @@ async function previewPhase(browser, chromium, precacheUrls) {
       expectThat('5', errs.consoleErrors.length === 0 && errs.pageErrors.length === 0, `콘솔 에러·페이지 예외: ${describeErrors(errs)}`)
       await guard('6', () => checkFirstVisitAndReload(page, first, 'preview', () => loads))
 
-      // E3: Phase 2 필수 UI가 있고 Phase 3·4 전용 UI가 없는지(목록 → 뷰어 → 곡 수정 폼 → 목록 → 곡 추가 폼 → 목록)
-      await guard('E3', () => checkPhase2Ui(page))
+      // E3: 필수 UI와 뷰어 조작 바, Phase 4 UI 부재(목록 → 뷰어 → 곡 수정 폼 → 목록 → 곡 추가 폼 → 목록)
+      await guard('E3', () => checkRequiredUi(page))
       await context.close()
     })
 
@@ -1503,7 +1515,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         v.fontSize === '22px' && v.whiteSpace === 'pre-wrap',
         `샘플 1 가사 <${v.tag}> 계산 스타일: font-size ${v.fontSize}, white-space ${v.whiteSpace}, overflow-wrap ${v.overflowWrap}, word-break ${v.wordBreak}; 본문 영역 overflow-y ${v.mainOverflowY}`,
       )
-      expectThat('11', v.text === SAMPLE1.lyrics && v.innerHTMLHasTags === false, `가사 본문이 일반 텍스트로 원문(빈 줄 포함 ${SAMPLE1.lyrics.split('\n').length}줄)과 정확히 같음`)
+      expectThat('11', v.text === SAMPLE1.lyrics && v.plainLines, `가사 본문이 일반 텍스트로 원문(빈 줄 포함 ${SAMPLE1.lyrics.split('\n').length}줄)과 정확히 같음`)
       await shot(page, '11-viewer-sample1.png')
       await backViaHeader(page, 2)
 
@@ -1553,14 +1565,13 @@ async function previewPhase(browser, chromium, precacheUrls) {
       }
       const m = await page.evaluate((backName) => {
         const main = document.querySelector('main[aria-label="가사"]')
-        const lyric = Array.from(main.querySelectorAll('*')).filter((el) => el.textContent.includes('E2E 마지막 줄')).at(-1)
-        const text = lyric.firstChild
+        const lyric = main.querySelector('p.lyrics-text > .lyric-line:last-child')
+        if (lyric?.textContent !== 'E2E 마지막 줄') throw new Error('마지막 가사 줄 불일치')
         const range = document.createRange()
-        const idx = text.textContent.lastIndexOf('E2E 마지막 줄')
-        range.setStart(text, idx)
-        range.setEnd(text, idx + 'E2E 마지막 줄'.length)
+        range.selectNodeContents(lyric)
         const lastLine = range.getBoundingClientRect()
         const mainRect = main.getBoundingClientRect()
+        const bottom = Math.min(mainRect.bottom, document.querySelector('footer').getBoundingClientRect().top)
         // 헤더에는 목록 복귀·즐겨찾기·수정·삭제 버튼이 있다. 첫 버튼이 아니라 이름이 '목록으로 돌아가기'인 버튼을 집는다
         const measure = (el) => {
           const r = el.getBoundingClientRect()
@@ -1582,9 +1593,9 @@ async function previewPhase(browser, chromium, precacheUrls) {
           scrollHeight: main.scrollHeight,
           clientHeight: main.clientHeight,
           atBottom: main.scrollTop + main.clientHeight >= main.scrollHeight - 2,
-          lastLineVisible: lastLine.top >= mainRect.top && lastLine.bottom <= mainRect.bottom,
+          lastLineVisible: lastLine.height > 0 && lastLine.top >= mainRect.top && lastLine.bottom <= bottom,
           lastLineTop: Math.round(lastLine.top),
-          mainBottom: Math.round(mainRect.bottom),
+          mainBottom: Math.round(bottom),
           docScrollY: window.scrollY,
           docScrollable: document.scrollingElement.scrollHeight > window.innerHeight + 1,
           horizontalOverflow: main.scrollWidth > main.clientWidth || document.documentElement.scrollWidth > window.innerWidth,

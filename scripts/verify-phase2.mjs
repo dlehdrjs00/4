@@ -25,8 +25,8 @@
  *   B    운영 빌드(임시 디렉터리)·정적 서버
  *   P01  이전 데이터: 승인 버전 형식({initialized:true,songs:[...]})의 사용자 곡 3개(별 켠 곡, CRLF·들여쓰기 가사 곡,
  *        번호 없는 곡)와 설정 {fontSize:28,showOriginal:false,autoStyleLyrics:true} → 기존 ID·별·가사·설정 원문 유지,
- *        샘플 미혼입, 뷰어 글자 28px. 새 프로필 → 샘플 2곡. 전부 삭제한 프로필 → 0곡 + '첫 번째 곡 등록하기'
- *   P02  등록·수정: '곡 추가' → 가수 없이 TJ 00123·금영 00541·들여쓰기·빈 줄·일한 혼합 가사 저장 → 새 ID 뷰어·새로고침·저장값
+ *        샘플 미혼입, 뷰어 28px·원문 숨김 적용. 새 프로필 → 샘플 2곡. 전부 삭제한 프로필 → 0곡 + '첫 번째 곡 등록하기'
+ *   P02  등록·수정(원문 표시): '곡 추가' → 가수 없이 TJ 00123·금영 00541·들여쓰기·빈 줄·일한 혼합 가사 저장 → 새 ID 뷰어·새로고침·저장값
  *        원문 일치. 가수·번호를 채워 저장 → 다시 지워 저장(가수 '', 번호 속성 없음), 같은 ID·createdAt·별 유지, updatedAt 증가.
  *        CRLF 가사 곡의 제목만 수정 → 가사 원문 유지. 신규·수정 폼 연속 제출(저장 더블클릭·같은 자리 빠른 두 번 탭·Enter 3회)
  *        → 신규 1건·쓰기 1회, 그리고 두 번째 입력이 바뀐 화면(뷰어)의 같은 자리 버튼을 누르지 않음(대화상자·별 변화 없음).
@@ -504,7 +504,16 @@ const LEGACY_SONGS = [
   },
 ]
 const LEGACY_SONGS_RAW = JSON.stringify({ initialized: true, songs: LEGACY_SONGS })
-const LEGACY_SETTINGS_RAW = JSON.stringify({ fontSize: 28, showOriginal: false, autoStyleLyrics: true })
+const LEGACY_SETTINGS = { fontSize: 28, showOriginal: false, autoStyleLyrics: true }
+const LEGACY_SETTINGS_RAW = JSON.stringify(LEGACY_SETTINGS)
+// P01은 이전 프로필의 원문 숨김을 적용한다. 분류기와 독립적으로 각 곡의 표시 가사를 검증한다.
+const LEGACY_VISIBLE_LYRICS = {
+  'legacy-0001-fav': '호시노 테이류우조데\n\n반짝이는 밤',
+  'legacy-0002-crlf': '  요루노 마치오 아루쿠\r\n\r\n\t들여쓴 줄  \r\n마지막 줄 ',
+  'legacy 0003/번호#없음': '번호가 없어요\n  둘째 줄',
+}
+// P02는 원문까지 표시해 저장 직후·재시작 뒤 모든 글자와 줄바꿈이 보존되는지 확인한다.
+const SHOW_ALL_SETTINGS_RAW = JSON.stringify({ ...LEGACY_SETTINGS, showOriginal: true })
 /** 즐겨찾기 먼저, 각 그룹은 updatedAt 내림차순 */
 const LEGACY_ORDER = ['legacy-0001-fav', 'legacy 0003/번호#없음', 'legacy-0002-crlf']
 
@@ -1312,13 +1321,20 @@ async function readScreen(page) {
       const main = document.querySelector('main[aria-label="가사"]')
       let viewer = null
       if (main) {
-        const holder = Array.from(main.querySelectorAll('*')).filter((el) => el.textContent === main.textContent).at(-1) ?? main
-        const style = getComputedStyle(holder)
+        const holder = main.querySelector('p.lyrics-text')
+        const style = getComputedStyle(holder ?? main)
+        // 가사 본문은 줄마다 span으로 꾸미되, 사용자가 붙여넣은 문자열이 HTML로 해석되어서는 안 된다.
+        const lines = Array.from(holder?.children ?? [])
         viewer = {
           text: main.textContent,
           fontSize: style.fontSize,
           whiteSpace: style.whiteSpace,
-          plain: holder.children.length === 0,
+          plain: holder?.textContent === main.textContent && lines.length > 0 &&
+            lines.every((line) =>
+              line.matches('span.lyric-line[data-kind][data-line-index]') &&
+              line.children.length === 0 &&
+              !Array.from(line.attributes).some((attribute) => /^on/i.test(attribute.name)),
+            ),
           tabIndex: main.tabIndex,
           scrollTop: Math.round(main.scrollTop),
           scrollMax: main.scrollHeight - main.clientHeight,
@@ -2510,17 +2526,27 @@ async function scenarioP01(origin) {
         for (const song of LEGACY_SONGS) {
           await openCard(page, song.id)
           const v = await readScreen(page)
+          const expected = LEGACY_VISIBLE_LYRICS[song.id]
+          // 부모 글자 크기만 일치하고 실제로 보이는 발음은 줄어든 회귀도 잡는다.
+          const sizes = await page.locator('p.lyrics-text .lyric-line').evaluateAll((lines) =>
+            lines.filter((line) => line.textContent.trim()).map((line) => getComputedStyle(line).fontSize),
+          )
           expectThat(
             id,
             v.headerH1 === song.title.trim() &&
-              v.viewer?.text === song.lyrics &&
+              v.viewer?.text === expected &&
+              v.raw === LEGACY_SONGS_RAW &&
+              v.settingsRaw === LEGACY_SETTINGS_RAW &&
+              v.writes.length === 0 &&
               v.viewer?.plain &&
               v.viewer?.fontSize === '28px' &&
+              sizes.length > 0 && sizes.every((size) => size === '28px') &&
               v.viewer?.whiteSpace === 'pre-wrap' &&
               headerPressed(v) === String(song.isFavorite) &&
               v.title === `${song.title.trim()} - ${APP_NAME}`,
-            `뷰어 ${v.hash}: 제목 "${v.headerH1}", 가사 원문과 같음=${v.viewer?.text === song.lyrics}` +
-              `${song.lyrics.includes('\r\n') ? '(CRLF 포함)' : ''}, 글자 ${v.viewer?.fontSize}(설정 28px), white-space ${v.viewer?.whiteSpace}, ` +
+            `뷰어 ${v.hash}: 제목 "${v.headerH1}", 원문 숨김 표시 일치=${v.viewer?.text === expected}${song.lyrics.includes('\r\n') ? '(CRLF 포함)' : ''}, ` +
+              `저장 원문 그대로=${v.raw === LEGACY_SONGS_RAW}, 설정 그대로=${v.settingsRaw === LEGACY_SETTINGS_RAW}, 쓰기 ${v.writes.length}회, ` +
+              `발음 줄 글자 ${fmt(sizes)}(설정 28px), white-space ${v.viewer?.whiteSpace}, ` +
               `헤더 '즐겨찾기' aria-pressed ${headerPressed(v)}, 문서 제목 "${v.title}"`,
           )
           if (song.id === LEGACY_SONGS[1].id) await shot(page, 'P01-2-legacy-crlf-viewer-28px.png')
@@ -2596,7 +2622,7 @@ async function scenarioP02(origin) {
   await guard(
     id,
     () =>
-      withPage(origin, { songsRaw: LEGACY_SONGS_RAW, settingsRaw: LEGACY_SETTINGS_RAW }, async (page) => {
+      withPage(origin, { songsRaw: LEGACY_SONGS_RAW, settingsRaw: SHOW_ALL_SETTINGS_RAW }, async (page) => {
         await page.goto(`${origin}/`)
         await waitList(page)
 
@@ -2670,8 +2696,9 @@ async function scenarioP02(origin) {
         await shot(page, 'P02-2-viewer-after-save.png')
         // 참고 관찰(판정 아님): 들여쓴 긴 일본어 첫 줄이 화면에서 어떻게 줄바꿈되는지(앞 공백과 첫 글자의 줄 위치)
         const firstLine = await page.evaluate(() => {
-          const main = document.querySelector('main[aria-label="가사"]')
-          const node = document.createTreeWalker(main, NodeFilter.SHOW_TEXT).nextNode()
+          const line = document.querySelector('main[aria-label="가사"] p.lyrics-text .lyric-line')
+          if (!line) return null
+          const node = document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()
           if (!node) return null
           const lead = node.data.match(/^[ \t]*/)[0].length
           const box = (start, end) => {
@@ -2681,12 +2708,18 @@ async function scenarioP02(origin) {
             const r = range.getClientRects()[0]
             return r ? { top: Math.round(r.top), left: Math.round(r.left) } : null
           }
-          return { lead, space: lead > 0 ? box(0, 1) : null, first: box(lead, lead + 1), textLeft: Math.round(node.parentElement.getBoundingClientRect().left) }
+          return {
+            lead,
+            space: lead > 0 ? box(0, 1) : null,
+            first: lead < node.length ? box(lead, lead + 1) : null,
+            textLeft: Math.round(line.getBoundingClientRect().left),
+            fontSize: getComputedStyle(line).fontSize,
+          }
         })
         if (firstLine?.space && firstLine.first) {
           info(
             id,
-            `참고(판정 아님): 들여쓴 긴 일본어 첫 줄 ${short(NEW_SONG.lyrics.split('\n')[0], 16)}(앞 공백 ${firstLine.lead}개, 글자 ${s.viewer?.fontSize}) — ` +
+            `참고(판정 아님): 들여쓴 긴 일본어 첫 줄 ${short(NEW_SONG.lyrics.split('\n')[0], 16)}(앞 공백 ${firstLine.lead}개, 글자 ${firstLine.fontSize}) — ` +
               `앞 공백 top ${firstLine.space.top}, 첫 글자 top ${firstLine.first.top}·left ${firstLine.first.left}(본문 왼쪽 ${firstLine.textLeft}) → ` +
               `${firstLine.first.top > firstLine.space.top ? '공백만 있는 빈 줄 뒤에 들여쓰기 없이 표시됨' : '같은 줄에 들여쓰기 유지'}`,
           )
@@ -2905,7 +2938,7 @@ async function scenarioP02(origin) {
   await guard(
     id,
     () =>
-      withPage(origin, { songsRaw: LEGACY_SONGS_RAW, settingsRaw: LEGACY_SETTINGS_RAW }, (page, context) =>
+      withPage(origin, { songsRaw: LEGACY_SONGS_RAW, settingsRaw: SHOW_ALL_SETTINGS_RAW }, (page, context) =>
         pasteCase(id, origin, page, context),
       ),
     '붙여넣기',
@@ -3101,12 +3134,12 @@ async function pasteCase(id, origin, page, context) {
       id,
       viewerText === value && shapeSame && s.viewer.plain && s.viewer.whiteSpace === 'pre-wrap' && s.headerH1 === PASTE_SONG.title,
       `${tag} 뷰어 가사 글자(textContent) ${viewerText.length}자, 칸 값과 ${diffText(viewerText, value)}, white-space ${s.viewer?.whiteSpace}, ` +
-        `글자 ${s.viewer?.fontSize}, 일반 텍스트(자식 요소 없음) ${s.viewer?.plain}, ${describeShape(shape)}(기대 값의 줄 모양과 같음=${shapeSame}), ` +
+        `글자 ${s.viewer?.fontSize}, 각 줄이 텍스트만 담은 span ${s.viewer?.plain}, ${describeShape(shape)}(기대 값의 줄 모양과 같음=${shapeSame}), ` +
         `제목 "${s.headerH1}"`,
     )
     const overflow = await page.evaluate(() => {
       const main = document.querySelector('main[aria-label="가사"]')
-      const holder = Array.from(main.querySelectorAll('*')).filter((el) => el.textContent === main.textContent).at(-1) ?? main
+      const holder = main.querySelector('p.lyrics-text')
       const doc = document.documentElement
       return { doc: doc.scrollWidth - doc.clientWidth, main: main.scrollWidth - main.clientWidth, text: holder.scrollWidth - holder.clientWidth }
     })

@@ -312,13 +312,17 @@ describe('들어올 때', () => {
       expect(el.querySelector('svg')?.getAttribute('aria-hidden'), name).toBe('true')
     }
 
-    // 가사 본문: 유일한 main, 키보드 포커스 가능, 일반 텍스트(하위 요소 없음), 저장된 글자 크기
+    // 가사 본문: 유일한 main, 키보드 포커스 가능, 각 줄이 텍스트만 담은 span, 저장된 글자 크기
     expect(scope().querySelectorAll('main')).toHaveLength(1)
     const main = lyricsMain()
     expect(main.tabIndex).toBe(0)
     const lyrics = main.querySelector('p')
     expect(lyrics?.textContent).toBe(SONG_A.lyrics)
-    expect(lyrics?.children).toHaveLength(0)
+    const lines = Array.from(lyrics!.children)
+    expect(lines.map((line) => line.getAttribute('data-kind'))).toEqual([
+      'original', 'pronunciation', 'blank', 'pronunciation',
+    ])
+    expect(lines.every((line) => line.tagName === 'SPAN' && line.childElementCount === 0)).toBe(true)
     expect(lyrics?.style.fontSize).toBe('30px')
     expect(document.activeElement).toBe(main)
 
@@ -943,5 +947,49 @@ describe('App 통합', () => {
     expect(scope().textContent).toContain('저장된 곡이 없어요')
     expect(buttons('첫 번째 곡 등록하기')).toHaveLength(1)
     expect(rawSongs()).toBe('{"initialized":true,"songs":[]}')
+  })
+})
+
+describe('가사 보기 설정', () => {
+  it('원문을 숨겨도 혼합 줄과 파트 표기를 그대로 보이고, HTML 모양의 내용은 실행하지 않는다', async () => {
+    const visible = '愛してる (아이시테루)\r\n[후렴]\n<img src=x onerror="alert(1)">'
+    const raw = seed([{ ...SONG_A, lyrics: '朝の光\r\n' + visible }])
+    await openDirect('A')
+    await click(button('원문 표시'))
+    expect(lyricsMain().textContent).toBe(visible)
+    expect(lyricsMain().querySelector('img')).toBeNull()
+    expect(button('원문 표시').getAttribute('aria-pressed')).toBe('false')
+    await click(button('발음 강조'))
+    expect(lyricsMain().textContent).toBe(visible)
+    expect(button('발음 강조').getAttribute('aria-pressed')).toBe('false')
+    expect(rawSongs()).toBe(raw)
+  })
+
+  it('일본어와 공백만 남는 곡은 저장이 거부되어도 다시 볼 수 있고, 성공하면 경고가 사라진다', async () => {
+    const lyrics = '星\n\n  \r\n夜'
+    const raw = seed([{ ...SONG_A, lyrics }])
+    const legacy = { fontSize: 28, showOriginal: false, autoStyleLyrics: false }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(legacy))
+    await openDirect('A')
+    const write = failWrites()
+    await click(button('원문 다시 보기'))
+    expect(document.activeElement).toBe(lyricsMain())
+    expect(lyricsMain().textContent).toBe(lyrics)
+    expect(storage.getSettings()).toEqual(legacy)
+    expect(scope().querySelector('[role=status]')?.textContent).toContain('저장하지 못')
+    write.mockRestore()
+    await click(button('다시 시도'))
+    expect(scope().querySelector('[role=status]')).toBeNull()
+    expect(storage.getSettings()).toEqual({ ...legacy, showOriginal: true })
+    expect(rawSongs()).toBe(raw)
+  })
+
+  it('다른 탭이 끈 화면 유지와 원문 표시 설정은 글자 크기 변경 때 덮어쓰지 않는다', async () => {
+    seed([SONG_A])
+    await openDirect('A')
+    storage.saveSettings({ showOriginal: false, keepScreenOn: false })
+    await click(button('글자 크게'))
+    expect(storage.getSettings()).toEqual({ fontSize: 24, showOriginal: false, autoStyleLyrics: true, keepScreenOn: false })
+    expect(lyricsMain().querySelector('[data-kind=original]')).toBeNull()
   })
 })

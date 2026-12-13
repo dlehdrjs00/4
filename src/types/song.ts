@@ -28,6 +28,8 @@ export interface AppSettings {
   fontSize: number
   showOriginal: boolean
   autoStyleLyrics: boolean
+  /** 이전 설정에 없으면 뷰어에서 기본으로 화면 유지를 요청한다. */
+  keepScreenOn?: boolean
 }
 
 /** 쓰기 실패 사유 */

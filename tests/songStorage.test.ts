@@ -1469,3 +1469,25 @@ describe('saveSettings', () => {
     expect(readSongsRaw()).toBe(raw)
   })
 })
+
+describe('이전 보기 설정과 화면 유지', () => {
+  const legacy = { fontSize: 28, showOriginal: false, autoStyleLyrics: false }
+
+  it('세 필드로 저장된 설정을 읽을 때 쓰지 않고, 화면 유지 선택 후 기존 설정을 보존한다', () => {
+    const raw = JSON.stringify(legacy)
+    localStorage.setItem(SETTINGS_KEY, raw)
+    const write = spyOnSetItem()
+    expect(getSettings()).toStrictEqual(legacy)
+    expect(localStorage.getItem(SETTINGS_KEY)).toBe(raw)
+    expect(write).not.toHaveBeenCalled()
+    expect(expectOk(saveSettings({ keepScreenOn: false }))).toStrictEqual({ ...legacy, keepScreenOn: false })
+    expectOk(saveSettings({ fontSize: 24, keepScreenOn: undefined }))
+    expect(getSettings()).toStrictEqual({ ...legacy, fontSize: 24, keepScreenOn: false })
+    expect(readStoredSettings()).toStrictEqual(getSettings())
+  })
+
+  it.each([null, 'false', 0])('잘못된 화면 유지 값 %j만 무시해 기본 동작을 쓴다', (keepScreenOn) => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...legacy, keepScreenOn }))
+    expect(getSettings()).toStrictEqual(legacy)
+  })
+})

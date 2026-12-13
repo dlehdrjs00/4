@@ -12,6 +12,7 @@
     "test": "vitest run",
     "verify:e2e": "node scripts/verify-e2e.mjs",
     "verify:phase2": "node scripts/verify-phase2.mjs",
+    "verify:phase3": "node scripts/verify-phase3.mjs",
     "verify:update": "node scripts/verify-sw-update.mjs"
   },
   "dependencies": {

@@ -3,7 +3,6 @@ import type { MouseEvent } from 'react'
 import { ChevronLeft, Pencil, Star, Trash2 } from 'lucide-react'
 import {
   deleteSong,
-  getSettings,
   getSongById,
   getSongLoadStatus,
   toggleFavorite,
@@ -13,6 +12,9 @@ import type { Song, StorageErrorCode } from '../types/song.ts'
 import { goBackToList, openEditFromViewer } from '../router.ts'
 import { useDocumentTitle } from '../documentTitle.ts'
 import { focusAfterNavigation } from '../focusAfterNavigation.ts'
+import Lyrics from '../components/Lyrics.tsx'
+import ViewerControls from '../components/ViewerControls.tsx'
+import { useViewerSettings } from '../useViewerSettings.ts'
 import ConfirmDialog from '../components/ConfirmDialog.tsx'
 import LoadProblemNotice from '../components/LoadProblemNotice.tsx'
 import ViewerActionFailureNotice from '../components/ViewerActionFailureNotice.tsx'
@@ -97,8 +99,6 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
   // 즐겨찾기를 바꾸면 저장소가 돌려준 곡으로 바꾼다. 다시 그릴 뿐 새로 마운트하지 않으므로
   // 가사 본문 요소와 그 스크롤 위치가 그대로다(같은 곡에 머문다)
   const [song, setSong] = useState(initialSong)
-  // 글자 크기 조절 UI는 다음 단계에서 만든다. 지금은 저장된 설정(기본 22px)을 그대로 쓴다
-  const [fontSize] = useState(() => getSettings().fontSize)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [failure, setFailure] = useState<ActionFailure | null>(null)
   const failureSeqRef = useRef(0)
@@ -106,6 +106,7 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
   // (더블 탭 등). 상태가 아니라 ref인 이유: 다시 그리기 전에 연달아 온 누름도 바로 막아 deleteSong을 한 번만 부른다
   const deletedRef = useRef(false)
   const lyricsRef = useRef<HTMLElement>(null)
+  const { settings, change, restore, unsaved } = useViewerSettings(lyricsRef)
   const favoriteButtonRef = useRef<HTMLButtonElement>(null)
   const deleteButtonRef = useRef<HTMLButtonElement>(null)
   const noticeId = useId()
@@ -242,15 +243,15 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
           ref={lyricsRef}
           tabIndex={0}
           aria-label="가사"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-focus/60"
+          className="lyrics-viewport min-h-0 flex-1 overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-app-focus/60"
         >
-          <div className="lyrics-scroll-end px-5 pt-6">
-            {/* 일반 텍스트로 넣는다(HTML로 해석하지 않음). 줄바꿈·들여쓰기·빈 줄은 .lyrics-text가 그대로 보인다.
-                저장소는 가사가 비어 있는 곡을 손상으로 보고 내보내지 않으므로 가사는 항상 있다 */}
-            <p className="lyrics-text leading-[1.7]" style={{ fontSize: `${fontSize}px` }}>
-              {song.lyrics}
-            </p>
-          </div>
+          <Lyrics
+            lyrics={song.lyrics}
+            fontSize={settings.fontSize}
+            showOriginal={settings.showOriginal}
+            autoStyleLyrics={settings.autoStyleLyrics}
+            onRestore={restore}
+          />
         </main>
 
         {failure !== null && (
@@ -264,6 +265,22 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
           />
         )}
       </div>
+
+      {unsaved && (
+        <div className="settings-notice flex shrink-0 gap-2 bg-amber-950 px-2 text-sm text-amber-100">
+          <p className="min-w-0 flex-1 overflow-y-auto overscroll-contain py-2 break-keep wrap-anywhere" role="status">
+            설정을 저장하지 못했어요. 지금 화면에만 적용됩니다.
+          </p>
+          <button
+            className="min-h-[44px] shrink-0 self-center rounded-xl px-2 font-semibold focus-visible:outline-2 outline-app-focus"
+            type="button"
+            onClick={() => change({})}
+          >
+            다시 시도
+          </button>
+        </div>
+      )}
+      <ViewerControls settings={settings} onChange={change} />
 
       {/* 처음 포커스는 '취소'라 Enter를 바로 눌러도 지워지지 않는다. Esc는 취소와 같다(ConfirmDialog) */}
       <ConfirmDialog

@@ -467,7 +467,7 @@ export function toggleFavorite(id: string): StorageResult<Song> {
 // 설정 API
 // ---------------------------------------------------------------------------
 
-const SETTING_KEYS: readonly (keyof AppSettings)[] = ['fontSize', 'showOriginal', 'autoStyleLyrics']
+const SETTING_KEYS: readonly (keyof AppSettings)[] = ['fontSize', 'showOriginal', 'autoStyleLyrics', 'keepScreenOn']
 
 /**
  * 설정을 필드별로 정규화한다.
@@ -476,7 +476,7 @@ const SETTING_KEYS: readonly (keyof AppSettings)[] = ['fontSize', 'showOriginal'
  */
 function normalizeSettings(value: unknown): AppSettings {
   const source: Record<string, unknown> = isRecord(value) ? value : {}
-  const { fontSize, showOriginal, autoStyleLyrics } = source
+  const { fontSize, showOriginal, autoStyleLyrics, keepScreenOn } = source
   return {
     fontSize: isFiniteNumber(fontSize)
       ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, fontSize))
@@ -485,6 +485,8 @@ function normalizeSettings(value: unknown): AppSettings {
       typeof showOriginal === 'boolean' ? showOriginal : DEFAULT_SETTINGS.showOriginal,
     autoStyleLyrics:
       typeof autoStyleLyrics === 'boolean' ? autoStyleLyrics : DEFAULT_SETTINGS.autoStyleLyrics,
+    // 화면 유지 선택 전에는 기존 세 필드 형식을 그대로 유지한다. 명시적으로 끈 값도 보존한다.
+    ...(typeof keepScreenOn === 'boolean' ? { keepScreenOn } : {}),
   }
 }
 

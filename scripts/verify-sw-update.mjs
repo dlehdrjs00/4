@@ -97,7 +97,6 @@ const LONG_SONG = (() => {
     updatedAt: 1767225600000,
   }
 })()
-const LONG_FIRST_LINE = LONG_SONG.lyrics.split('\n')[0]
 const LONG_LAST_LINE = LONG_SONG.lyrics.split('\n').at(-1)
 
 /** 휴대폰 화면(390x844, deviceScaleFactor 1). verify-e2e.mjs와 같다 */
@@ -716,20 +715,20 @@ function describeVersions(result, switchedAt) {
   return result.versions.map((v) => `#${v.id}=${label(v)} ${v.status}(제어 중인 문서 ${v.clients}개)`).join(', ')
 }
 
-/** 뷰어의 150줄 가사 본문(가장 안쪽에서 첫 줄을 담은 요소)을 읽는다 */
+/** 줄마다 텍스트만 있는지 확인하고 줄바꿈을 포함한 150줄 전체를 읽는다. */
 async function readLongViewer(page) {
-  return page.evaluate((firstLine) => {
-    const main = document.querySelector('main[aria-label="가사"]')
-    const holders = main ? Array.from(main.querySelectorAll('*')).filter((el) => el.textContent.includes(firstLine)) : []
-    const el = holders.at(-1) ?? null
+  return page.evaluate(() => {
+    const el = document.querySelector('main[aria-label="가사"] p.lyrics-text')
+    const lines = Array.from(el?.children ?? [])
     return {
       hash: location.hash,
       header: document.querySelector('header h1')?.textContent.trim() ?? null,
       title: document.title,
       text: el?.textContent ?? null,
-      plainText: el ? el.children.length === 0 : null,
+      plainText: lines.length === 150 &&
+        lines.every((line) => line.matches('span.lyric-line[data-kind][data-line-index]') && line.children.length === 0),
     }
-  }, LONG_FIRST_LINE)
+  })
 }
 
 /** 가사 본문을 끝까지 내리고 마지막 줄이 본문 영역 안에 보이는지 잰다 */
@@ -738,21 +737,20 @@ async function scrollLyricsToEnd(page) {
     const main = document.querySelector('main[aria-label="가사"]')
     main.scrollTop = main.scrollHeight
     await new Promise((resolve) => setTimeout(resolve, 100))
-    const el = Array.from(main.querySelectorAll('*')).filter((x) => x.textContent.includes(lastLine)).at(-1)
-    const text = el.firstChild
-    const idx = text.textContent.lastIndexOf(lastLine)
+    const el = main.querySelector('p.lyrics-text > .lyric-line:last-child')
+    if (el?.textContent !== lastLine) throw new Error('마지막 가사 줄 불일치')
     const range = document.createRange()
-    range.setStart(text, idx)
-    range.setEnd(text, idx + lastLine.length)
+    range.selectNodeContents(el)
     const line = range.getBoundingClientRect()
     const box = main.getBoundingClientRect()
+    const bottom = Math.min(box.bottom, document.querySelector('footer').getBoundingClientRect().top)
     return {
       scrollTop: Math.round(main.scrollTop),
       max: main.scrollHeight - main.clientHeight,
       atBottom: main.scrollTop + main.clientHeight >= main.scrollHeight - 2,
-      lastLineVisible: line.height > 0 && line.top >= box.top && line.bottom <= box.bottom,
+      lastLineVisible: line.height > 0 && line.top >= box.top && line.bottom <= bottom,
       lastLineTop: Math.round(line.top),
-      mainBottom: Math.round(box.bottom),
+      mainBottom: Math.round(bottom),
     }
   }, LONG_LAST_LINE)
 }
