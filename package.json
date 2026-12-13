@@ -1,7 +1,7 @@
 {
   "name": "karaoke-lyrics-pwa",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,6 +13,8 @@
     "verify:e2e": "node scripts/verify-e2e.mjs",
     "verify:phase2": "node scripts/verify-phase2.mjs",
     "verify:phase3": "node scripts/verify-phase3.mjs",
+    "verify:phase4": "node scripts/verify-phase4.mjs",
+    "verify:mobile": "node scripts/verify-mobile.mjs",
     "verify:update": "node scripts/verify-sw-update.mjs"
   },
   "dependencies": {

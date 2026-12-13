@@ -440,6 +440,26 @@ describe('불러오기 문제(손상·접근 불가)', () => {
     expect(rawSongs()).toBe(broken)
   })
 
+  it('첫 곡 읽기만 실패해도 빈 목록으로 보지 않고 복원도 잠근다', async () => {
+    const raw = seed(QA_SONGS)
+    const original = Storage.prototype.getItem
+    let failed = false
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
+      if (key === SONGS_KEY && !failed) {
+        failed = true
+        throw new DOMException('한 번만 실패', 'SecurityError')
+      }
+      return original.call(this, key)
+    })
+    const write = vi.spyOn(Storage.prototype, 'setItem')
+    await mountApp()
+    expectOnlyLoadProblem()
+    expect(button('데이터 관리').disabled).toBe(true)
+    expect(alerts()[0]?.textContent).toContain('저장소에 접근할 수 없어요')
+    expect(rawSongs()).toBe(raw)
+    expect(songWrites(write)).toBe(0)
+  })
+
   it('저장소를 읽을 수 없으면 접근 불가 안내만 보인다(손상 안내와 다른 문구)', async () => {
     const raw = seed(QA_SONGS)
     const blocked = blockReads()

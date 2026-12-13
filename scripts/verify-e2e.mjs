@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 노래방 가사 PWA · 브라우저(E2E) 회귀 검증 스크립트(Phase 1의 보장 + Phase 2·3 화면 구조)
+ * 노래방 가사 PWA · 브라우저(E2E) 회귀 검증 스크립트(Phase 1의 보장 + Phase 2~4 화면 구조)
  *
  * 실행: npm run verify:e2e   (= node scripts/verify-e2e.mjs [옵션])
  *
@@ -14,8 +14,8 @@
  * Phase 2(곡 등록·수정·삭제, 검색, 즐겨찾기)로 화면이 바뀌어 갱신한 항목(Phase 2 지시서 5절 2항)
  * - E3: '입력·버튼 0개(목록)·뒤로가기 버튼만(뷰어)' 대신, Phase 2 필수 UI(목록 검색창·즐겨찾기만 보기·곡 추가·카드 별,
  *   뷰어 헤더 네 버튼, 곡 추가·수정 폼의 입력 다섯 개와 저장·취소)와 뷰어 전용 Phase 3 조작 바를 확인한다.
- *   Phase 4 기능은 모든 화면에서, Phase 3 기능은 목록과 폼에서 없어야 한다.
- * - E5: 고정된 Tab 횟수 대신 실제 포커스 순서(목록: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어: 가사에서 Shift+Tab)를 단언한다.
+ *   데이터 관리는 목록 헤더에서 열고, 백업·복원 입력은 관리 창이 닫혀 있으면 없어야 한다.
+ * - E5: 고정된 Tab 횟수 대신 실제 포커스 순서(목록: 데이터 관리 → 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어: 가사에서 Shift+Tab)를 단언한다.
  * - 11: 헤더의 첫 버튼('header button') 대신 이름이 '목록으로 돌아가기'인 헤더 버튼을 집는다.
  * - 7은 0곡 화면의 '첫 번째 곡 등록하기'를, 8·E6·E2는 손상·접근 불가·없는 곡 화면의 구조(8은 손상 안내 우선, E6은 접근 불가
  *   안내 우선 — 안내 본문이 원인에 맞는 문구이고 다른 원인의 문구가 아닌지까지, 등록 유도 없음, 없는 곡 뷰어에는 목록 복귀
@@ -89,6 +89,7 @@ const NOT_FOUND_TEXT = '곡을 찾을 수 없어요'
 // Phase 2 화면의 접근 가능한 이름·문구(src/pages·src/components의 aria-label·레이블·글자와 같아야 한다)
 /** 목록 검색 입력(type="search", role searchbox) */
 const SEARCH_NAME = '곡 검색'
+const DATA_MANAGEMENT_NAME = '데이터 관리'
 const FAVORITES_ONLY_NAME = '즐겨찾기만 보기'
 const ADD_SONG_NAME = '곡 추가'
 /** 정상 0곡 화면의 등록 버튼 */
@@ -110,7 +111,7 @@ const FORM_INPUTS = ['곡 제목', '가수', 'TJ 번호', '금영(KY) 번호', '
 const FORM_INPUT_KINDS = ['input:text', 'input:text', 'input:text', 'input:text', 'textarea']
 const FORM_BUTTONS = ['취소', '저장']
 /** 목록에서 첫 카드 링크 전에 Tab이 거치는 요소 */
-const LIST_TAB_STOPS = [SEARCH_NAME, FAVORITES_ONLY_NAME]
+const LIST_TAB_STOPS = [DATA_MANAGEMENT_NAME, SEARCH_NAME, FAVORITES_ONLY_NAME]
 /** 뷰어 가사 본문에서 Shift+Tab으로 거치는 요소 */
 const VIEWER_SHIFT_TAB_STOPS = ['곡 삭제', '곡 수정', '즐겨찾기', BACK_BUTTON_NAME]
 /** Tab·Shift+Tab을 누르는 상한(무한히 돌지 않게) */
@@ -126,7 +127,7 @@ const LOAD_PROBLEM_BODY = { corrupted: '손상돼 읽을 수 없어요', unavail
 const LOAD_PROBLEM_LABEL = { corrupted: '손상 안내 우선', unavailable: '접근 불가 안내 우선' }
 /**
  * Phase 3·4 전용 컨트롤의 이름·글자에 들어갈 낱말(글자 크기 조절, 원문·발음 줄 스타일, 원문 숨김, 화면 꺼짐 방지,
- * JSON 백업·복원(내보내기·가져오기), 설정 화면). 이런 이름의 컨트롤이 Phase 2 화면에 있으면 안 된다
+ * JSON 백업·복원, 설정 화면). 데이터 관리 창은 닫혀 있으므로 파일 선택과 백업·복원 동작이 노출되면 안 된다.
  */
 const PHASE4_WORDS = ['백업', '복원', '내보내기', '가져오기', '설정']
 const PHASE34_WORDS = ['글자 크기', '원문', '발음', '화면 꺼짐', ...VIEWER_FOOTER_BUTTONS, ...PHASE4_WORDS]
@@ -214,11 +215,11 @@ defineCheck('8', '손상된 곡 JSON(깨진 JSON·구조 오류) → 화면 열�
 defineCheck('9', '오프라인 일반 새로고침 → 두 곡 열람·헤더/브라우저 뒤로가기 (서버 종료 교차 확인 포함)')
 defineCheck('10', '오프라인 중 외부 네트워크 요청 0건·콘솔 에러 0건')
 defineCheck('11', '뷰어 가사 계산 스타일(22px·pre-wrap)·본문 스크롤 후 "목록으로 돌아가기" 버튼(헤더 버튼 모두 화면 안)')
-defineCheck('E1', '추가: 빌드 산출물(manifest·실제 PNG 아이콘·서비스 워커·등록 코드·precache 목록)')
+defineCheck('E1', '추가: 빌드 산출물(manifest·iOS 설치 메타·실제 PNG 아이콘·서비스 워커·등록 코드·precache 목록)')
 defineCheck('E2', '추가: 잘못된 곡 ID 주소 → 안내(목록 복귀 버튼만) 후 목록 복귀')
-defineCheck('E3', '추가: Phase 2 필수 UI와 뷰어 전용 조작 바, Phase 4 UI 부재(목록·뷰어·곡 수정 폼·곡 추가 폼)')
+defineCheck('E3', '추가: 목록 데이터 관리, Phase 2 필수 UI와 뷰어 전용 조작 바(목록·뷰어·곡 수정 폼·곡 추가 폼)')
 defineCheck('E4', '추가: 레이아웃·색상(모바일 폭, 데스크톱 중앙 max-w-md, #0F0F12/#F5F5F7)')
-defineCheck('E5', '추가: 키보드 포커스 순서(목록 Tab: 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어 Shift+Tab: 곡 삭제 → 곡 수정 → 즐겨찾기 → 목록으로 돌아가기)·Enter로 열기·복귀 → 카드 포커스 복귀')
+defineCheck('E5', '추가: 키보드 포커스 순서(목록 Tab: 데이터 관리 → 곡 검색 → 즐겨찾기만 보기 → 첫 카드, 뷰어 Shift+Tab: 곡 삭제 → 곡 수정 → 즐겨찾기 → 목록으로 돌아가기)·Enter로 열기·복귀 → 카드 포커스 복귀')
 defineCheck('E6', '추가: localStorage 읽기 예외(getItem throw) → 화면 열림·접근 불가 안내 우선·쓰기 없음')
 defineCheck('E7', '추가: 앱 재실행(브라우저 프로필 유지, 서버 종료·오프라인 상태로 새로 열기)')
 defineCheck('E8', '추가: 서버 종료 확인(dev·preview 프로세스 그룹·포트)')
@@ -765,14 +766,22 @@ const buttonNames = (ui) => ui.buttons.map((b) => b.name)
 /** 버튼이 하나 이상 있고 전부 '목록으로 돌아가기'인지(없는 곡·불러오기 문제 뷰어: 즐겨찾기·수정·삭제가 없어야 한다) */
 const onlyBackButtons = (ui) => ui.buttons.length > 0 && ui.buttons.every((b) => b.name === BACK_BUTTON_NAME)
 
-/** 아직 도입하지 않을 UI(모양·낱말)가 없는지 */
-function expectFutureUiAbsent(id, label, ui, phases = '3·4') {
+/** 다른 화면이나 닫힌 데이터 관리 창의 전용 UI가 없는지 */
+function expectUnrelatedUiAbsent(id, label, ui, phases = '3·4') {
   return expectThat(
     id,
     ui.phase34Shapes.length === 0 && ui.phase34Named.length === 0,
-    `${label}: Phase ${phases} 전용 UI 없음 — 슬라이더·파일 선택·스위치 ${ui.phase34Shapes.length ? fmt(ui.phase34Shapes) : '0개'}, ` +
+    `${label}: Phase ${phases} 전용 입력 없음 — 슬라이더·파일 선택·스위치 ${ui.phase34Shapes.length ? fmt(ui.phase34Shapes) : '0개'}, ` +
       `Phase ${phases} 낱말이 이름·글자에 든 컨트롤 ${ui.phase34Named.length ? fmt(ui.phase34Named) : '0개'}`,
   )
+}
+
+/** 빈 목록과 손상된 목록에서도 복원할 수 있다. 저장소에 접근할 수 없을 때만 입구를 잠근다. */
+async function expectDataManagement(id, label, page, enabled) {
+  const button = page.locator('header').getByRole('button', { name: DATA_MANAGEMENT_NAME, exact: true })
+  const visible = (await button.count()) === 1 && (await button.isVisible())
+  const actual = visible && (await button.isEnabled())
+  expectThat(id, visible && actual === enabled, `${label} 헤더 "${DATA_MANAGEMENT_NAME}" 보임=${visible}, 활성=${actual}(기대 ${enabled})`)
 }
 
 /**
@@ -785,6 +794,7 @@ async function expectLoadProblemFirst(id, prefix, page, kind) {
   if (!Object.hasOwn(LOAD_PROBLEM_BODY, kind)) throw new Error(`expectLoadProblemFirst: 알 수 없는 kind ${fmt(kind)}`)
   const other = kind === 'corrupted' ? 'unavailable' : 'corrupted'
   const ui = await inspectUi(page)
+  await expectDataManagement(id, prefix, page, kind === 'corrupted')
   const leaks = [EMPTY_TEXT, NO_RESULTS_TEXT, FIRST_SONG_CTA].filter((text) => ui.bodyText.includes(text))
   const first = ui.alerts[0] ?? null
   const hasOwn = first !== null && first.includes(LOAD_PROBLEM_BODY[kind])
@@ -823,7 +833,7 @@ async function expectFormUi(id, page, label, expectedHash) {
     sameArray(buttonNames(ui), FORM_BUTTONS) && ui.buttons.every((b) => b.visible),
     `${label}: 버튼(문서 순서) ${fmt(buttonNames(ui))}, 모두 보임=${ui.buttons.every((b) => b.visible)}`,
   )
-  expectFutureUiAbsent(id, label, ui)
+  expectUnrelatedUiAbsent(id, label, ui)
   return ui
 }
 
@@ -992,7 +1002,7 @@ async function checkBuild() {
 function pngSize(file) {
   const buf = readFileSync(file)
   const signature = buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-  if (!signature || buf.subarray(12, 16).toString('latin1') !== 'IHDR') return null
+  if (buf.length < 24 || !signature || buf.subarray(12, 16).toString('latin1') !== 'IHDR') return null
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }
 }
 
@@ -1017,14 +1027,16 @@ function checkDistArtifacts() {
       `manifest: name "${manifest.name}", short_name "${manifest.short_name}", start_url "${manifest.start_url}", display "${manifest.display}", ` +
         `theme ${manifest.theme_color}, background ${manifest.background_color}`,
     )
-    for (const size of [192, 512]) {
-      const icon = (manifest.icons ?? []).find((i) => i.sizes === `${size}x${size}` && i.type === 'image/png' && (i.purpose ?? 'any').includes('any'))
+    for (const [size, purpose] of [[192, 'any'], [512, 'any'], [512, 'maskable']]) {
+      const icon = (manifest.icons ?? []).find((i) =>
+        i.sizes === `${size}x${size}` && i.type === 'image/png' && (i.purpose ?? 'any').split(/\s+/).includes(purpose),
+      )
       const file = icon ? path.join(DIST, icon.src.replace(/^\//, '')) : null
       const dims = file && existsSync(file) ? pngSize(file) : null
       expectThat(
         id,
         dims?.width === size && dims?.height === size,
-        `아이콘 ${size}x${size}: ${icon ? icon.src : '항목 없음'} → 실제 PNG ${dims ? `${dims.width}x${dims.height}` : '읽기 실패'}`,
+        `아이콘 ${purpose} ${size}x${size}: ${icon ? icon.src : '항목 없음'} → 실제 PNG ${dims ? `${dims.width}x${dims.height}` : '읽기 실패'}`,
       )
     }
   }
@@ -1056,6 +1068,33 @@ function checkDistArtifacts() {
   const external = [...indexHtml.matchAll(/(?:src|href)="(https?:\/\/[^"]+)"/g)].map((m) => m[1])
   expectThat(id, external.length === 0, `index.html의 외부 리소스 참조 ${external.length}건${external.length ? `: ${external.join(', ')}` : ''}`)
   return precacheUrls
+}
+
+/** 실제 배포 HTML의 iOS 설정과 설치 아이콘을 확인한다. PNG 헤더가 멀쩡해도 디코딩에 실패하면 거부한다. */
+async function checkMobileInstall(page) {
+  const meta = (name) => page.locator(`meta[name="${name}"]`).getAttribute('content')
+  const viewport = await meta('viewport')
+  expectThat('E1', viewport?.split(',').some((part) => part.trim() === 'viewport-fit=cover'), `viewport-fit=cover 포함 여부 (${viewport})`)
+  for (const [name, value] of [['apple-mobile-web-app-capable', 'yes'], ['apple-mobile-web-app-status-bar-style', 'black-translucent']]) {
+    const content = await meta(name)
+    expectThat('E1', content === value, `${name} = ${content} (기대 ${value})`)
+  }
+  const apple = page.locator('link[rel="apple-touch-icon"][sizes="180x180"]')
+  const href = await apple.getAttribute('href')
+  const dims = href?.startsWith('/icons/') && existsSync(path.join(DIST, href)) ? pngSize(path.join(DIST, href)) : null
+  expectThat('E1', dims?.width === 180 && dims?.height === 180, `apple-touch-icon ${href} → 실제 PNG ${dims ? `${dims.width}x${dims.height}` : '읽기 실패'}`)
+  const manifest = JSON.parse(readFileSync(path.join(DIST, 'manifest.webmanifest'), 'utf8'))
+  const icons = [...manifest.icons, { src: href, sizes: '180x180' }]
+  for (const { src, sizes } of icons) {
+    const actual = await page.evaluate(async (url) => {
+      if (new URL(url, location.href).origin !== location.origin) return '외부 경로'
+      const image = new Image()
+      image.src = url
+      await image.decode()
+      return `${image.naturalWidth}x${image.naturalHeight}`
+    }, src)
+    expectThat('E1', actual === sizes, `${src} 브라우저 디코딩 ${actual} (기대 ${sizes})`)
+  }
 }
 
 // ───────────────────────── 개발 서버 단계: 2, 6, 7, 8 ─────────────────────────
@@ -1136,6 +1175,7 @@ async function devPhase(browser) {
       await page.reload()
       await waitForListScreen(page)
       const s = await readState(page)
+      await expectDataManagement('7', '0곡 목록', page, true)
       const cta = page.getByRole('button', { name: FIRST_SONG_CTA, exact: true })
       const ctaVisible = (await cta.count()) === 1 && (await cta.isVisible())
       expectThat(
@@ -1235,7 +1275,7 @@ async function checkFirstVisitAndReload(page, first, label, getLoads) {
 }
 
 /**
- * E3: Phase 2 필수 UI와 뷰어에만 있는 Phase 3 조작 바를 확인하고, Phase 4 UI가 없는지 본다.
+ * E3: Phase 2 필수 UI와 뷰어 전용 조작 바, 목록 헤더의 데이터 관리 버튼을 확인한다.
  * 샘플 두 곡 목록 → 샘플 1 뷰어 → 곡 수정 폼 → 취소 → 뷰어 → 목록 → 곡 추가 폼 → 취소 → 목록.
  * 아무것도 입력·저장하지 않으므로 곡 키 쓰기 0회와 저장 원문 유지도 함께 본다.
  */
@@ -1249,6 +1289,7 @@ async function checkRequiredUi(page) {
   // 목록(정상, 샘플 2곡)
   const list = await inspectUi(page)
   const listIds = list.cards.map((c) => c.id)
+  await expectDataManagement(id, '목록', page, true)
   const search = page.getByRole('searchbox', { name: SEARCH_NAME, exact: true })
   const searchOk = (await search.count()) === 1 && (await search.isVisible())
   expectThat(
@@ -1278,13 +1319,13 @@ async function checkRequiredUi(page) {
     `목록: 카드 ${listIds.length}개마다 별 버튼 — ${stars.map((s) => `"${s.name}" ${s.count}개, aria-pressed="${s.pressed}"(저장값 ${s.expected})`).join('; ')}; ` +
       `카드 링크 안의 컨트롤 ${nested.length ? fmt(nested) : '없음(별은 링크 밖 형제)'}`,
   )
-  const expectedListButtons = [FAVORITES_ONLY_NAME, ...stars.map((s) => s.name), ADD_SONG_NAME]
+  const expectedListButtons = [DATA_MANAGEMENT_NAME, FAVORITES_ONLY_NAME, ...stars.map((s) => s.name), ADD_SONG_NAME]
   expectThat(
     id,
     sameArray(buttonNames(list), expectedListButtons),
     `목록: 버튼 전체(문서 순서) ${fmt(buttonNames(list))} = 기대 ${fmt(expectedListButtons)}`,
   )
-  expectFutureUiAbsent(id, '목록', list)
+  expectUnrelatedUiAbsent(id, '목록', list)
   await shot(page, 'E3-list.png')
 
   // 뷰어(목록에서 샘플 1 열기)
@@ -1309,7 +1350,7 @@ async function checkRequiredUi(page) {
     const shown = (await control.count()) === 1 && await control.isVisible()
     expectThat(id, shown, `뷰어 하단 "${name}" 버튼 1개 보임=${shown}`)
   }
-  expectFutureUiAbsent(id, '뷰어', viewer, '4')
+  expectUnrelatedUiAbsent(id, '뷰어', viewer, '4')
   await shot(page, 'E3-viewer.png')
 
   // 곡 수정 폼(뷰어에서) → 취소(변경 없음) → 뷰어 → 목록
@@ -1374,12 +1415,13 @@ async function previewPhase(browser, chromium, precacheUrls) {
       await waitForListScreen(page)
       const first = await readState(page)
       expectThat('5', first.cards.length === 2, `빌드 결과 목록 카드 ${first.cards.length}개: ${first.cards.map((c) => `"${c.text}"`).join(', ')}`)
+      await guard('E1', () => checkMobileInstall(page))
       await shot(page, '05-preview-list.png')
       const errs = shared.errorsIn(['preview-first'])
       expectThat('5', errs.consoleErrors.length === 0 && errs.pageErrors.length === 0, `콘솔 에러·페이지 예외: ${describeErrors(errs)}`)
       await guard('6', () => checkFirstVisitAndReload(page, first, 'preview', () => loads))
 
-      // E3: 필수 UI와 뷰어 조작 바, Phase 4 UI 부재(목록 → 뷰어 → 곡 수정 폼 → 목록 → 곡 추가 폼 → 목록)
+      // E3: 목록 데이터 관리, 필수 UI와 뷰어 조작 바(목록 → 뷰어 → 곡 수정 폼 → 목록 → 곡 추가 폼 → 목록)
       await guard('E3', () => checkRequiredUi(page))
       await context.close()
     })
@@ -1400,6 +1442,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         s.cards.length === 0 && s.emptyText && songKeyWrites(s.log).length === 0 && s.raw === EMPTY_STORE_RAW,
         `[preview] 저장값 ${EMPTY_STORE_RAW} → 새로고침: 카드 ${s.cards.length}개, "${EMPTY_TEXT}" 표시=${s.emptyText}, 곡 키 쓰기 ${songKeyWrites(s.log).length}회`,
       )
+      await expectDataManagement('7', '0곡 목록', page, true)
       const cta = page.getByRole('button', { name: FIRST_SONG_CTA, exact: true })
       const ctaVisible = (await cta.count()) === 1 && (await cta.isVisible())
       expectThat('7', ctaVisible && s.alert === null, `[preview] 0곡 화면: "${FIRST_SONG_CTA}" 버튼 보임=${ctaVisible}, 불러오기 문제 안내 ${s.alert === null ? '없음' : fmt(s.alert)}`)
@@ -1705,7 +1748,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
     })
 
     // E5: 키보드 조작. Phase 1은 'Tab을 최대 10번 눌러 카드에 닿으면 통과, 뷰어에서 Shift+Tab 한 번이면 뒤로 버튼'이었다.
-    // Phase 2 화면에는 카드 앞(검색창·즐겨찾기만 보기)과 가사 앞(헤더 버튼 네 개)에 컨트롤이 늘어, 거치는 순서를 그대로 단언한다
+    // 현재 화면에는 카드 앞(데이터 관리·검색창·즐겨찾기만 보기)과 가사 앞(헤더 버튼 네 개)에 컨트롤이 늘어, 거치는 순서를 그대로 단언한다
     await guard('E5', async () => {
       const context = await newMobileContext(browser)
       try {
@@ -1716,7 +1759,7 @@ async function previewPhase(browser, chromium, precacheUrls) {
         const firstCardId = (await readState(page)).cards[0]?.id ?? null
         const describeStop = (a) => (a.cardId !== null ? `카드 ${a.cardId}` : a.name ? `"${a.name}"` : `<${a.tag}>`)
 
-        // 목록: 문서 처음에서 Tab → 곡 검색 → 즐겨찾기만 보기 → 첫 카드
+        // 목록: 문서 처음에서 Tab → 데이터 관리 → 곡 검색 → 즐겨찾기만 보기 → 첫 카드
         const stops = []
         let focusedId = null
         for (let i = 0; i < MAX_TAB_PRESSES && focusedId === null; i += 1) {

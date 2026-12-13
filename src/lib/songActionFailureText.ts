@@ -16,7 +16,7 @@ export const SONG_ACTION_FAILURE_TITLE: Record<SongAction, string> = {
 /**
  * 저장소 안내(message) 뒤에 덧붙이는 맥락. 화면에서 무엇이 그대로인지와 다시 시도해 볼 만한지를 알린다.
  * 손상·접근 불가에는 불러오기 문제 안내(LoadProblemNotice)와 같은 말로 원본 보존 사실·확인할 점을 덧붙인다.
- * invalid-input은 toggleFavorite·deleteSong이 돌려주지 않지만 오류 코드 전체를 다루도록 둔다.
+ * invalid-input은 표시 중인 곡이 다른 곳에서 바뀌어 요청을 거부한 경우다.
  */
 const NEXT_STEP: Record<SongAction, Record<StorageErrorCode, string>> = {
   favorite: {

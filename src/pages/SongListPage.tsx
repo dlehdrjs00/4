@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, RefObject } from 'react'
-import { ListMusic, Plus, SearchX, Star, X } from 'lucide-react'
-import { getSongLoadStatus, getSongs, toggleFavorite } from '../storage/songStorage.ts'
+import DataManagementDialog from '../components/DataManagementDialog.tsx'
+import { DatabaseBackup, ListMusic, Plus, SearchX, Star, X } from 'lucide-react'
+import { loadSongList, toggleFavorite } from '../storage/songStorage.ts'
 import { openNewSong, openSongFromList } from '../router.ts'
 import { APP_NAME, useDocumentTitle } from '../documentTitle.ts'
 import { focusAfterNavigation } from '../focusAfterNavigation.ts'
@@ -96,15 +97,12 @@ const FAVORITES_TOGGLE_CLASS = {
 
 /** 곡 목록 화면: 검색, 즐겨찾기만 보기, 곡 카드(뷰어 링크 + 별), 빈 상태, 곡 추가 */
 export default function SongListPage({ focusSongId, filter, onFilterChange }: SongListPageProps) {
-  // 목록에 들어올 때마다 저장소에서 새로 읽는다(App이 화면마다 새로 마운트한다). 첫 실행이면 getSongs가 샘플 두 곡을 기록한다.
-  // 손상·접근 불가 상태면 getSongs는 빈 배열을 돌려주므로 읽기 상태를 함께 확인해 안내를 고른다.
-  const [initial] = useState(() => {
-    const loadedSongs = getSongs()
-    return { songs: loadedSongs, loadStatus: getSongLoadStatus() }
-  })
-  const { loadStatus } = initial
+  // 복구 직후에도 목록과 저장소 상태를 동시에 갱신한다.
+  const [initial] = useState(loadSongList)
+  const [loadStatus, setLoadStatus] = useState(initial.loadStatus)
   // 저장 배열 순서 그대로 둔다. 별을 바꾸면 저장소가 돌려준 곡으로 그 자리만 바꾼다(동률 정렬이 저장 순서를 따른다)
   const [songs, setSongs] = useState(initial.songs)
+  const [managing, setManaging] = useState(false)
   const [toggleFailure, setToggleFailure] = useState<ToggleFailure | null>(null)
   const failureSeqRef = useRef(0)
   const focusRequestRef = useRef<FocusRequest | null>(null)
@@ -215,7 +213,7 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
     const starHadFocus = document.activeElement === button
     const reveal = isKeyboardClick(event)
 
-    const result = toggleFavorite(songId)
+    const result = toggleFavorite(songId, songs.find((song) => song.id === songId))
     if (!result.ok) {
       // 별·순서·카드는 그대로 두고(저장되지 않았으므로) 이유를 그 카드 아래에 알린다
       failureSeqRef.current += 1
@@ -291,9 +289,35 @@ export default function SongListPage({ focusSongId, filter, onFilterChange }: So
 
   return (
     <>
-      <header className="px-5 pt-[calc(env(safe-area-inset-top,0px)_+_1.5rem)] pb-2">
-        <h1 className="text-2xl font-bold tracking-tight">{APP_NAME}</h1>
+      <header className="flex items-center justify-between gap-2 px-5 pt-[calc(env(safe-area-inset-top,0px)_+_1rem)] pb-1">
+        <h1 className="min-w-0 text-2xl font-bold tracking-tight break-keep wrap-anywhere">{APP_NAME}</h1>
+        <button
+          type="button"
+          aria-label="데이터 관리"
+          aria-haspopup="dialog"
+          disabled={loadStatus === 'unavailable'}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            setManaging(true)
+          }}
+          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-medium text-zinc-300 hover:bg-white/10 focus-visible:outline-2 outline-app-focus disabled:opacity-50"
+        >
+          <DatabaseBackup size={20} aria-hidden="true" />
+          <span className="hidden min-[20rem]:inline">데이터 관리</span>
+        </button>
       </header>
+      {managing && (
+        <DataManagementDialog
+          corrupted={loadStatus === 'corrupted'}
+          onClose={() => setManaging(false)}
+          onImported={(next) => {
+            setLoadStatus('ok')
+            setSongs(next)
+            setToggleFailure(null)
+            onFilterChange(EMPTY_FILTER)
+          }}
+        />
+      )}
 
       <main
         ref={mainRef}

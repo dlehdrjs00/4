@@ -15,6 +15,7 @@
  */
 import type {
   AppSettings,
+  ExportPayload,
   Song,
   SongInput,
   StorageErrorCode,
@@ -23,22 +24,15 @@ import type {
 import { createSampleSongs } from '../data/sampleSongs.ts'
 // 빈 값 판정(공백·보이지 않는 문자뿐이면 빈 값)은 화면과 같은 함수를 쓴다. 여기에 따로 복사해 두면 기준이 갈라진다
 import { isBlank } from '../lib/text.ts'
+import { buildSong, DEFAULT_SETTINGS, isRecord, normalizeSettings, parseSongArray } from './songData.ts'
+import { isBackupSong, parseBackupFile, parseBackupSettings } from './backupFormat.ts'
+
+export { DEFAULT_SETTINGS, FONT_SIZE_MIN, FONT_SIZE_MAX } from './songData.ts'
 
 /** 곡 목록 저장 키. 값 형태: { initialized: true, songs: Song[] } */
 export const SONGS_STORAGE_KEY = 'karaoke.songs.v1'
 /** 설정 저장 키. 값 형태: AppSettings */
 export const SETTINGS_STORAGE_KEY = 'karaoke.settings.v1'
-
-/** 가사 글자 크기(px) 허용 범위 */
-export const FONT_SIZE_MIN = 16
-export const FONT_SIZE_MAX = 36
-
-/** 설정 기본값. 누락되거나 잘못된 필드에는 필드별로 이 값을 쓴다 */
-export const DEFAULT_SETTINGS: Readonly<AppSettings> = Object.freeze({
-  fontSize: 22,
-  showOriginal: true,
-  autoStyleLyrics: true,
-})
 
 /**
  * 곡 데이터 읽기 상태. 화면이 안내 문구를 고를 때 쓴다.
@@ -116,67 +110,6 @@ function writeJson(storage: Storage, key: string, value: unknown): boolean {
 // 값 검증·정규화
 // ---------------------------------------------------------------------------
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
-// 빈 값 판정 isBlank(src/lib/text.ts): 공백과 보이지 않는 문자(제로폭 공백·한글 채움 문자 등)만 있으면 빈 값.
-// 판정에만 쓰고 저장값은 원문 그대로 둔다. 제목·가사 필수값 판정은 저장 입력 검증(validateSongInput)과
-// 저장값 읽기(parseStoredSong)가 모두 이 함수를 쓰고, 곡 폼(validateSongForm)도 같은 함수를 쓴다.
-
-/** 선택 텍스트 필드에 값이 있는지 */
-function hasText(value: string | undefined): value is string {
-  return value !== undefined && !isBlank(value)
-}
-
-/**
- * 필드 순서를 고정한 새 Song 객체를 만든다.
- * 가수가 비었으면(공백·보이지 않는 문자뿐 포함) "", 번호가 비었으면 속성 자체를 뺀다.
- * 값이 있는 텍스트는 원문 그대로 둔다(가사의 들여쓰기·빈 줄, 번호 "00123" 등).
- * 제목·가사는 그대로 넣는다. 빈 값 검사는 호출하는 쪽(validateSongInput·parseStoredSong)이 먼저 한다.
- */
-function buildSong(fields: Song): Song {
-  const { id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt } =
-    fields
-  return {
-    id,
-    title,
-    artist: isBlank(artist) ? '' : artist,
-    ...(hasText(tjNumber) ? { tjNumber } : {}),
-    ...(hasText(kyNumber) ? { kyNumber } : {}),
-    lyrics,
-    isFavorite,
-    createdAt,
-    updatedAt,
-  }
-}
-
-/**
- * 저장된 곡 하나를 검증해 복사한다. 필드 타입이 하나라도 맞지 않거나 제목·가사가 비었으면 null(손상).
- * 제목·가사의 빈 값 판정은 저장 입력(validateSongInput)과 같은 isBlank로 해서, 저장할 수 없는 곡을
- * 읽기에서도 정상으로 받지 않는다. 판정에만 쓰고 제목·가사는 원문 그대로 둔다(트림하지 않음).
- */
-function parseStoredSong(value: unknown): Song | null {
-  if (!isRecord(value)) return null
-  const { id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt } =
-    value
-  if (typeof id !== 'string' || id === '') return null
-  if (typeof title !== 'string' || typeof artist !== 'string' || typeof lyrics !== 'string') {
-    return null
-  }
-  // 필수값: 공백·보이지 않는 문자뿐인 제목·가사는 저장 입력에서 거부하므로 저장값에 있으면 손상이다
-  if (isBlank(title) || isBlank(lyrics)) return null
-  if (typeof isFavorite !== 'boolean') return null
-  if (!isFiniteNumber(createdAt) || !isFiniteNumber(updatedAt)) return null
-  if (tjNumber !== undefined && typeof tjNumber !== 'string') return null
-  if (kyNumber !== undefined && typeof kyNumber !== 'string') return null
-  return buildSong({ id, title, artist, tjNumber, kyNumber, lyrics, isFavorite, createdAt, updatedAt })
-}
-
 /** 곡 키 원문을 검증한다. 깨진 JSON, 잘못된 구조, 제목·가사가 빈 곡이 있으면 null(손상) */
 function parseSongStore(raw: string): Song[] | null {
   let parsed: unknown
@@ -186,20 +119,7 @@ function parseSongStore(raw: string): Song[] | null {
     return null
   }
   if (!isRecord(parsed) || parsed.initialized !== true) return null
-  const list = parsed.songs
-  if (!Array.isArray(list)) return null
-
-  const songs: Song[] = []
-  const ids = new Set<string>()
-  for (const item of list) {
-    const song = parseStoredSong(item)
-    // 곡 하나라도 잘못됐거나(제목·가사가 빈 곡 포함) ID가 겹치면 전체를 손상으로 본다.
-    // 일부만 살려 다시 저장하면 사용자가 복구할 수 있었던 원본이 사라지기 때문이다.
-    if (song === null || ids.has(song.id)) return null
-    ids.add(song.id)
-    songs.push(song)
-  }
-  return songs
+  return parseSongArray(parsed.songs)
 }
 
 /**
@@ -332,21 +252,26 @@ function nextUpdatedAt(prev: Song, now: number): number {
  * 이때 원본은 그대로 두고 샘플도 넣지 않는다.
  */
 export function getSongs(): Song[] {
+  return loadSongList().songs
+}
+
+/** 목록·복구 버튼에 같은 읽기 결과를 사용한다. 한 번의 읽기 실패를 빈 목록으로 잘못 표시하지 않는다. */
+export function loadSongList(): { songs: Song[]; loadStatus: SongLoadStatus } {
   const state = readSongState()
   switch (state.status) {
     case 'ok':
-      return state.songs
+      return { songs: state.songs, loadStatus: 'ok' }
     case 'uninitialized': {
       const samples = createSampleSongs(Date.now())
       // 샘플 두 곡과 초기화 플래그를 한 번의 setItem으로 함께 기록한다. 다음 호출부터는 키가 있으므로
       // StrictMode 이중 실행 등으로 반복돼도 다시 주입하지 않는다(고정 ID라 두 곡만 남는다).
       // 기록에 실패해도(용량 부족 등) 이번 화면에는 샘플을 보여 주고 다음 읽기에서 다시 기록을 시도한다.
       writeSongs(state.storage, samples)
-      return samples
+      return { songs: samples, loadStatus: 'ok' }
     }
     case 'corrupted':
     case 'unavailable':
-      return []
+      return { songs: [], loadStatus: state.status }
   }
 }
 
@@ -433,26 +358,41 @@ export function saveSong(input: SongInput): StorageResult<Song> {
   return { ok: true, value: { ...saved } }
 }
 
+/** 다른 탭에서 같은 ID로 복원한 곡은 시각까지 같을 수 있어 사용자가 본 내용 전체를 비교한다. */
+function checkDisplayedSong(current: Song, expected?: Song): StorageFailure | null {
+  if (!expected) return null
+  const same = current.id === expected.id && current.title === expected.title && current.artist === expected.artist &&
+    current.tjNumber === expected.tjNumber && current.kyNumber === expected.kyNumber &&
+    current.lyrics === expected.lyrics && current.isFavorite === expected.isFavorite &&
+    current.createdAt === expected.createdAt && current.updatedAt === expected.updatedAt
+  return same ? null : failure('invalid-input', '다른 곳에서 곡이 바뀌었어요. 새로고침 후 다시 확인해 주세요.')
+}
+
 /**
  * 해당 ID의 곡만 삭제한다. 없는 ID면 not-found(다른 곡은 그대로).
  * 마지막 곡을 지워도 { initialized: true, songs: [] }를 저장해 샘플이 다시 주입되지 않게 한다.
  */
-export function deleteSong(id: string): StorageResult<void> {
+export function deleteSong(id: string, expected?: Song): StorageResult<void> {
   const base = readSongsForWrite()
   if (!base.ok) return base
+  const target = base.songs.find((song) => song.id === id)
+  if (!target) return failure('not-found')
+  const conflict = checkDisplayedSong(target, expected)
+  if (conflict) return conflict
   const nextSongs = base.songs.filter((song) => song.id !== id)
-  if (nextSongs.length === base.songs.length) return failure('not-found')
   if (!writeSongs(base.storage, nextSongs)) return failure('write-failed')
   return { ok: true, value: undefined }
 }
 
 /** 해당 곡의 즐겨찾기를 반전하고 updatedAt을 갱신한다(nextUpdatedAt 규칙). 없는 ID면 not-found */
-export function toggleFavorite(id: string): StorageResult<Song> {
+export function toggleFavorite(id: string, expected?: Song): StorageResult<Song> {
   const base = readSongsForWrite()
   if (!base.ok) return base
   const index = base.songs.findIndex((song) => song.id === id)
   if (index === -1) return failure('not-found')
   const prev = base.songs[index]
+  const conflict = checkDisplayedSong(prev, expected)
+  if (conflict) return conflict
   const toggled: Song = {
     ...prev,
     isFavorite: !prev.isFavorite,
@@ -468,27 +408,6 @@ export function toggleFavorite(id: string): StorageResult<Song> {
 // ---------------------------------------------------------------------------
 
 const SETTING_KEYS: readonly (keyof AppSettings)[] = ['fontSize', 'showOriginal', 'autoStyleLyrics', 'keepScreenOn']
-
-/**
- * 설정을 필드별로 정규화한다.
- * 글자 크기는 유한한 숫자만 16~36으로 제한하고, 불리언은 타입이 맞을 때만 쓴다(명시적 false 유지).
- * 누락되거나 잘못된 필드는 필드별 기본값을 쓴다.
- */
-function normalizeSettings(value: unknown): AppSettings {
-  const source: Record<string, unknown> = isRecord(value) ? value : {}
-  const { fontSize, showOriginal, autoStyleLyrics, keepScreenOn } = source
-  return {
-    fontSize: isFiniteNumber(fontSize)
-      ? Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, fontSize))
-      : DEFAULT_SETTINGS.fontSize,
-    showOriginal:
-      typeof showOriginal === 'boolean' ? showOriginal : DEFAULT_SETTINGS.showOriginal,
-    autoStyleLyrics:
-      typeof autoStyleLyrics === 'boolean' ? autoStyleLyrics : DEFAULT_SETTINGS.autoStyleLyrics,
-    // 화면 유지 선택 전에는 기존 세 필드 형식을 그대로 유지한다. 명시적으로 끈 값도 보존한다.
-    ...(typeof keepScreenOn === 'boolean' ? { keepScreenOn } : {}),
-  }
-}
 
 /** 설정 원문을 정규화한다. 키가 없거나 JSON이 깨졌으면 기본값(곡 목록과는 별도 키라 영향 없음) */
 function parseSettings(raw: string | null): AppSettings {
@@ -533,4 +452,145 @@ export function saveSettings(patch: Partial<AppSettings>): StorageResult<AppSett
   const next = normalizeSettings(merged)
   if (!writeJson(state.storage, SETTINGS_STORAGE_KEY, next)) return failure('write-failed')
   return { ok: true, value: { ...next } }
+}
+
+// ---------------------------------------------------------------------------
+// 백업·복원. 미리보기에서 보여 준 내용이 유효할 때만 적용한다.
+// ---------------------------------------------------------------------------
+
+interface BackupSnapshot {
+  corrupted: boolean
+  storage: Storage
+  songs: Song[]
+  settings: AppSettings
+  songsRaw: string
+  settingsRaw: string | null
+}
+
+/** getSongs/getSettings가 화면 표시용으로 반환하는 샘플·빈 배열·기본값을 백업으로 오인하지 않는다. */
+function readBackupSnapshot(): StorageResult<BackupSnapshot> {
+  const storage = getStorage()
+  if (!storage) return failure('unavailable')
+  const list = readRaw(storage, SONGS_STORAGE_KEY)
+  const prefs = readRaw(storage, SETTINGS_STORAGE_KEY)
+  if (!list.ok || !prefs.ok) return failure('unavailable')
+  if (list.raw === null) return failure('unavailable', '저장된 목록을 찾지 못했어요. 새로고침 후 다시 시도해 주세요.')
+  const songs = parseSongStore(list.raw)
+  const corrupted = songs === null || !songs.every(isBackupSong)
+  let settings: AppSettings | null = null
+  try {
+    settings = prefs.raw === null ? { ...DEFAULT_SETTINGS } : parseBackupSettings(JSON.parse(prefs.raw))
+  } catch {
+    // 손상된 설정도 가져오기 과정에서 덮어쓰지 않는다.
+  }
+  if (!corrupted && !settings) return failure('corrupted', '현재 보기 설정을 읽을 수 없어요. 저장된 곡과 설정은 그대로 두었어요.')
+  // 손상 원문은 명시적인 전체 교체 전까지 비교용으로만 보관한다. 읽기 예외는 이 경로에 들어올 수 없다.
+  return {
+    ok: true,
+    value: {
+      storage,
+      corrupted,
+      songs: corrupted ? [] : songs,
+      settings: settings ?? { ...DEFAULT_SETTINGS },
+      songsRaw: list.raw,
+      settingsRaw: prefs.raw,
+    },
+  }
+}
+
+export function createBackup(): StorageResult<ExportPayload> {
+  const snapshot = readBackupSnapshot()
+  if (!snapshot.ok) return snapshot
+  if (snapshot.value.corrupted) return failure('corrupted')
+  const { songs, settings } = snapshot.value
+  return { ok: true, value: { version: 1, exportedAt: new Date().toISOString(), songs, settings } }
+}
+
+export type RestoreMode = 'merge' | 'replace'
+
+export interface RestorePreview {
+  readonly exportedAt: string
+  readonly currentCount: number
+  readonly incomingCount: number
+  readonly newCount: number
+  readonly updateCount: number
+  readonly corrupted: boolean
+  /** 적용할 때 파일과 로컬 데이터 모두 재검사한다. 화면 상태의 곡 배열을 저장하지 않는다. */
+  readonly source: string
+  readonly songsRaw: string
+  readonly settingsRaw: string | null
+}
+
+export function previewBackup(source: string): StorageResult<RestorePreview> {
+  const parsed = parseBackupFile(source)
+  if (!parsed.ok) return parsed
+  const snapshot = readBackupSnapshot()
+  if (!snapshot.ok) return snapshot
+  const { songs, songsRaw, settingsRaw } = snapshot.value
+  const incoming = parsed.value.songs
+  const ids = new Set(songs.map(({ id }) => id))
+  const updateCount = incoming.filter(({ id }) => ids.has(id)).length
+  return {
+    ok: true,
+    value: Object.freeze({
+      exportedAt: parsed.value.exportedAt,
+      currentCount: songs.length,
+      incomingCount: incoming.length,
+      newCount: incoming.length - updateCount,
+      updateCount,
+      corrupted: snapshot.value.corrupted,
+      source, songsRaw, settingsRaw,
+    }),
+  }
+}
+
+/** 두 키를 한 번에 저장할 수 없으므로 곡 전체를 마지막에 한 번만 쓴다. 실패하면 설정 원문을 복구한다. */
+function replaceAll(current: BackupSnapshot, data: ExportPayload): StorageResult<Song[]> {
+  const { storage, settingsRaw } = current
+  const nextSettings = JSON.stringify(data.settings)
+  const changeSettings = settingsRaw !== nextSettings
+  if (changeSettings && !writeJson(storage, SETTINGS_STORAGE_KEY, data.settings)) return failure('write-failed')
+  if (writeSongs(storage, data.songs)) return { ok: true, value: data.songs }
+
+  if (changeSettings) {
+    try {
+      // 다른 탭이 새로 저장한 값을 이전 설정으로 되돌리지 않는다.
+      if (storage.getItem(SETTINGS_STORAGE_KEY) !== nextSettings) {
+        return failure('write-failed', '곡은 바뀌지 않았어요. 다른 곳에서 변경한 보기 설정을 확인해 주세요.')
+      }
+      if (settingsRaw === null) storage.removeItem(SETTINGS_STORAGE_KEY)
+      else storage.setItem(SETTINGS_STORAGE_KEY, settingsRaw)
+    } catch {
+      return failure('write-failed', '곡은 바뀌지 않았지만 보기 설정을 되돌리지 못했어요. 설정을 확인해 주세요.')
+    }
+  }
+  return failure('write-failed')
+}
+
+export function restoreBackup(
+  preview: RestorePreview,
+  mode: RestoreMode,
+  approvedRecovery = false,
+): StorageResult<Song[]> {
+  if (mode !== 'merge' && mode !== 'replace') return failure('invalid-input')
+  const parsed = parseBackupFile(preview.source)
+  if (!parsed.ok) return parsed
+  const snapshot = readBackupSnapshot()
+  if (!snapshot.ok) return snapshot
+  const current = snapshot.value
+  if (preview.songsRaw !== current.songsRaw || preview.settingsRaw !== current.settingsRaw) {
+    return failure('invalid-input', '미리보기 후 곡이나 설정이 변경됐어요. 파일을 다시 선택해 주세요.')
+  }
+  if (current.corrupted && !(preview.corrupted && mode === 'replace' && approvedRecovery === true)) {
+    return failure('corrupted', '손상된 목록은 확인 후 전체 교체로만 복구할 수 있어요.')
+  }
+  if (mode === 'replace') return replaceAll(current, parsed.value)
+  if (!parsed.value.songs.length) return { ok: true, value: current.songs }
+
+  // 기존 슬롯을 유지하면서 같은 ID는 백업본으로 갱신하고 새 곡만 파일 순서로 뒤에 붙인다.
+  const byId = new Map(current.songs.map((song) => [song.id, song]))
+  for (const song of parsed.value.songs) byId.set(song.id, song)
+  const combined = [...byId.values()]
+  if (!writeSongs(current.storage, combined)) return failure('write-failed')
+  return { ok: true, value: combined }
 }

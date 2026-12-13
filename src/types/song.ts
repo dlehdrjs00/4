@@ -44,3 +44,11 @@ export type StorageErrorCode =
 export type StorageResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: StorageErrorCode; message: string }
+
+/** 브라우저 저장 키와 독립적인 백업 파일 형식. 시각은 UTC ISO 8601이다. */
+export interface ExportPayload {
+  version: 1
+  exportedAt: string
+  songs: Song[]
+  settings: AppSettings
+}

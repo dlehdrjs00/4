@@ -239,3 +239,45 @@ body {
     .viewer-controls { gap: 0; padding-block: 0 env(safe-area-inset-bottom, 0px); }
   }
 }
+
+/* iOS는 입력 글자가 작을 때 포커스만으로 화면을 확대한다. 사용자가 키운 글자는 유지한다. */
+input,
+textarea {
+  font-size: max(16px, 1rem);
+}
+
+/* 파일 선택과 확인은 브라우저 모달 안에서만 스크롤한다. 바깥 목록은 제자리에 둔다. */
+html:has(.data-dialog[open]) {
+  overflow: hidden;
+}
+
+.data-dialog {
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 작은 화면에서도 안내를 맨 위에서부터 읽으며 두 선택지를 함께 볼 수 있게 한다. */
+.data-dialog [role='alertdialog'][open] {
+  display: flex;
+  flex-direction: column;
+  padding: min(6vw, 1.5rem);
+  width: calc(100% - min(8vw, 2rem));
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1rem);
+}
+
+.data-dialog [role='alertdialog'] p {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.data-dialog [role='alertdialog'] > div {
+  flex-shrink: 0;
+  gap: min(3vw, 0.75rem);
+  margin-top: min(4vw, 1rem);
+}
+
+.data-dialog [role='alertdialog'] button {
+  min-width: 0;
+  padding-inline: min(3vw, 1rem);
+}

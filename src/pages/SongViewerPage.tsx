@@ -129,7 +129,7 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
 
   function handleToggleFavorite() {
     if (deletedRef.current) return
-    const result = toggleFavorite(song.id)
+    const result = toggleFavorite(song.id, song)
     if (!result.ok) {
       // 저장되지 않았으므로 별은 그대로 두고 이유를 알린다(다시 눌러 재시도할 수 있다)
       reportFailure('favorite', result.error, result.message)
@@ -160,7 +160,7 @@ function SongViewer({ initialSong }: { initialSong: Song }) {
 
   function handleConfirmDelete() {
     if (deletedRef.current) return
-    const result = deleteSong(song.id)
+    const result = deleteSong(song.id, song)
     if (!result.ok) {
       // 곡과 뷰어를 그대로 두고 대화상자를 닫은 뒤 이유를 알린다. 다시 '곡 삭제'를 눌러 재시도할 수 있다
       setConfirmingDelete(false)
